@@ -110,6 +110,7 @@ pub async fn deploy(
         ));
     }
     let deployment_id = Uuid::new_v4().to_string();
+    crate::services::ota_safety::check(&firmware, &device_id, &state.config.public_base_url).await?;
     state.storage.create_deployment(&deployment_id, &device_id, &firmware).await?;
     Ok((
         StatusCode::ACCEPTED,
@@ -170,6 +171,7 @@ pub async fn check_update(
         }
         return Ok(Json(response));
     };
+    crate::services::ota_safety::check(&firmware, &device_id, &state.config.public_base_url).await?;
     Ok(
         Json(UpdateResponse {
             replay_run_id: None,

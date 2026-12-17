@@ -101,7 +101,7 @@ impl ManagedFirmwareEnvironment {
         }
     }
 
-    fn apply(&self, command: &mut Command, public_url: &str) -> Result<(), BuildFailure> {
+    fn apply(&self, command: &mut Command, public_url: &str) -> Result<Option<super::ota_safety::BuildIdentity>, BuildFailure> {
         self.apply_wifi_bootstrap(command);
         if let Some(name) = self.device_name.as_deref() {
             command.env("DEVICE_NAME", name);
@@ -138,7 +138,7 @@ impl ManagedFirmwareEnvironment {
             command.env("DEVICE_ID", device);
         }
         apply_device_certificates(command)?;
-        Ok(())
+        Ok(protected.then(|| super::ota_safety::BuildIdentity::new(device, token, public_url)))
     }
 
     fn apply_wifi_bootstrap(&self, command: &mut Command) {
@@ -416,17 +416,20 @@ impl FirmwareBuilder for LocalFirmwareBuilder {
             .env("CARGO_TARGET_DIR", target_dir)
             .env("FIRMWARE_VERSION", &request.version)
             .env("OTA_SERVER_URL", &self.public_base_url);
-        if managed_application {
+        let identity = if managed_application {
             if short_link {
                 std::fs::create_dir_all(target_dir).map_err(|e| BuildFailure::new(e.to_string()))?;
                 cargo.args(["--", "-C", "codegen-units=1"]).env("TEMP", target_dir).env("TMP", target_dir);
             }
-            self.managed_environment.apply(&mut cargo, &self.public_base_url)?;
+            let identity = self.managed_environment.apply(&mut cargo, &self.public_base_url)?;
             let _ = logs.send(
                 "Managed firmware network configuration loaded from the server environment"
                     .to_owned(),
             );
-        }
+            identity
+        } else {
+            None
+        };
         self.apply_esp_idf_environment(&mut cargo)?;
         if let Some(directory) = self.esp_idf_tools_dir.as_ref() {
             let _ = logs.send(format!("ESP-IDF tools directory: {}", directory.display()));
@@ -478,13 +481,19 @@ impl FirmwareBuilder for LocalFirmwareBuilder {
         }
 
         match tokio::fs::metadata(&output_path).await {
-            Ok(metadata) if metadata.len() > 0 => Ok(BuildArtifact {
+            Ok(metadata) if metadata.len() > 0 && (!managed_application || metadata.len() <= 0x1e0000) => {
+                if let Some(identity) = identity {
+                    identity.save(&output_path).await
+                        .map_err(|_| BuildFailure::new("Could not save the OTA build identity"))?;
+                }
+                Ok(BuildArtifact {
                 path: output_path,
                 filename,
                 exit_code: image_status.code(),
-            }),
+                })
+            }
             Ok(_) => Err(BuildFailure::new(
-                "espflash created an empty firmware image",
+                "OTA image is empty or exceeds the managed ESP32 OTA slot size",
             )),
             Err(error) => Err(BuildFailure {
                 message: "espflash did not create the expected OTA image".to_owned(),

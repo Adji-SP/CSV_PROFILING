@@ -69,14 +69,22 @@ struct UpdateResponse {
 pub fn run(mut wifi: WifiManager, config: OtaConfig, report_success_after_boot: bool) -> ! {
     if let Err(error) = validate_config(&config) {
         error!("OTA configuration is invalid: {error:#}");
+        if report_success_after_boot {
+            rollback_unconfirmed();
+        }
         loop {
             thread::sleep(Duration::from_secs(60));
         }
     }
     let mut registered_ip: Option<String> = None;
     let mut pending_boot_report = report_success_after_boot;
+    let mut needs_confirmation = report_success_after_boot;
+    let started = std::time::Instant::now();
 
     loop {
+        if needs_confirmation && started.elapsed() >= Duration::from_secs(180) {
+            rollback_unconfirmed();
+        }
         let ip_address = match wifi.ensure_connected() {
             Ok(ip_address) => ip_address,
             Err(_) => {
@@ -91,6 +99,7 @@ pub fn run(mut wifi: WifiManager, config: OtaConfig, report_success_after_boot: 
             &ip_address,
             registered_ip.as_deref() != Some(ip_address.as_str()),
             pending_boot_report,
+            &mut needs_confirmation,
         ) {
             Ok(cycle) => {
                 registered_ip = Some(ip_address);
@@ -107,6 +116,14 @@ pub fn run(mut wifi: WifiManager, config: OtaConfig, report_success_after_boot: 
     }
 }
 
+fn rollback_unconfirmed() -> ! {
+    error!("New firmware could not confirm its OTA connection. Trying the previous slot.");
+    let failure = reject_running_image_and_reboot();
+    error!("OTA rollback API returned: {failure:#}");
+    // The rollback-capable bootloader can reject a pending image on restart.
+    unsafe { esp_idf_svc::sys::esp_restart() }
+}
+
 struct CycleResult {
     boot_report_sent: bool,
 }
@@ -116,6 +133,7 @@ fn run_cycle(
     ip_address: &str,
     register_required: bool,
     report_success_after_boot: bool,
+    needs_confirmation: &mut bool,
 ) -> Result<CycleResult> {
     let mut api_client = new_http_client()?;
     let mut download_client = new_http_client()?;
@@ -123,6 +141,11 @@ fn run_cycle(
         register(&mut api_client, config, ip_address)?;
     }
     heartbeat(&mut api_client, config, ip_address)?;
+    if *needs_confirmation {
+        mark_running_image_valid()?;
+        *needs_confirmation = false;
+        info!("Application setup and OTA heartbeat passed; new image marked valid");
+    }
 
     let mut boot_report_sent = false;
     if report_success_after_boot {

@@ -13,7 +13,7 @@ use esp_idf_svc::{
 use firmware_app_api::{AppContext, ApplicationPeripherals, DeviceInfo};
 use log::{error, info};
 use ota_runtime::{
-    mark_running_image_valid, reject_running_image_and_reboot, running_image_is_unverified,
+    reject_running_image_and_reboot, running_image_is_unverified,
     OtaConfig,
 };
 use wifi_manager::{WifiConfig, WifiManager};
@@ -90,11 +90,6 @@ fn main() -> Result<()> {
         Ok(application_state) => application_state,
         Err(failure) => return fail_startup(unverified_image, failure),
     };
-    if unverified_image {
-        mark_running_image_valid()?;
-        info!("Application setup passed; new OTA image marked valid");
-    }
-
     let ota_config = OtaConfig {
         server_url: OTA_SERVER_URL.trim_end_matches('/').to_owned(),
         device_token: option_env!("DEVICE_OTA_TOKEN").unwrap_or("").to_owned(),
