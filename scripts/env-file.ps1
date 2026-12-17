@@ -67,6 +67,10 @@ function Read-ProjectEnv {
 function Import-FirmwareEnvironment {
     param([Parameter(Mandatory)][string] $Path, [Parameter(Mandatory)][string] $Root)
     $values = Read-ProjectEnv $Path
+    # These settings describe the board being flashed and come from the selected file.
+    foreach ($name in 'DEVICE_ID', 'DEVICE_OTA_TOKEN', 'GATEWAY_PUBLIC_URL') {
+        [Environment]::SetEnvironmentVariable($name, $values[$name], 'Process')
+    }
     # Explicit CLI arguments are applied later. File settings override stale caller values.
     foreach ($name in @('WIFI_SSID', 'WIFI_PASS', 'DEVICE_NAME', 'DEVICE_ID', 'FIRMWARE_VERSION',
             'OTA_SERVER_URL', 'OTA_PUBLIC_BASE_URL', 'DEVICE_OTA_TOKEN', 'OTA_PYTHON_PATH', 'OTA_CARGO_TARGET_DIR',

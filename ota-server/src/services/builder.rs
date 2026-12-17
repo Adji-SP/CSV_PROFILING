@@ -7,6 +7,7 @@ use std::{
 
 use async_trait::async_trait;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
     process::Command,
@@ -89,8 +90,6 @@ struct ManagedFirmwareEnvironment {
     wifi_ssid: Option<String>,
     wifi_password: Option<String>,
     device_name: Option<String>,
-    device_id: Option<String>,
-    device_ota_token: Option<String>,
 }
 
 impl ManagedFirmwareEnvironment {
@@ -99,21 +98,44 @@ impl ManagedFirmwareEnvironment {
             wifi_ssid: env::var("WIFI_SSID").ok(),
             wifi_password: env::var("WIFI_PASS").ok(),
             device_name: nonempty_env("DEVICE_NAME"),
-            device_id: nonempty_env("DEVICE_ID"),
-            device_ota_token: nonempty_env("DEVICE_OTA_TOKEN"),
         }
     }
 
-    fn apply(&self, command: &mut Command) -> Result<(), BuildFailure> {
+    fn apply(&self, command: &mut Command, public_url: &str) -> Result<(), BuildFailure> {
         self.apply_wifi_bootstrap(command);
         if let Some(name) = self.device_name.as_deref() {
             command.env("DEVICE_NAME", name);
         }
-        if let Some(device_id) = self.device_id.as_deref() {
-            command.env("DEVICE_ID", device_id);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let file = root.join(".env");
+        let settings = match dotenvy::from_path_iter(file) {
+            Ok(entries) => entries.collect::<Result<std::collections::HashMap<_, _>, _>>()
+                .map_err(|_| BuildFailure::new("Could not read firmware credentials from .env"))?,
+            Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(_) => return Err(BuildFailure::new("Could not read firmware credentials from .env")),
+        };
+        let device = settings.get("DEVICE_ID").map_or("", String::as_str);
+        let token = settings.get("DEVICE_OTA_TOKEN").map_or("", String::as_str);
+        let gateway = env::var("GATEWAY_PUBLIC_URL").ok()
+            .or_else(|| settings.get("GATEWAY_PUBLIC_URL").cloned());
+        let protected = gateway.as_deref().is_some_and(|url| url.trim_end_matches('/') == public_url.trim_end_matches('/'))
+            || public_url.strip_prefix("https://").is_some_and(|host| host.trim_end_matches('/').ends_with(".ts.net"));
+        if protected {
+            let auth_file = env::var("GATEWAY_AUTH_FILE").ok()
+                .or_else(|| settings.get("GATEWAY_AUTH_FILE").cloned())
+                .filter(|path| !path.is_empty()).unwrap_or_else(|| "data/private/dashboard-auth.json".into());
+            let auth = std::fs::read(root.join(auth_file)).ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .ok_or_else(|| BuildFailure::new("Cannot read the gateway device registry for the firmware build"))?;
+            validate_ota_credential(device, token, Some(&auth))?;
+        } else {
+            validate_ota_credential(device, token, None)?;
         }
-        if let Some(token) = self.device_ota_token.as_deref() {
-            command.env("DEVICE_OTA_TOKEN", token);
+        command.env("DEVICE_OTA_TOKEN", token);
+        if device.is_empty() {
+            command.env_remove("DEVICE_ID");
+        } else {
+            command.env("DEVICE_ID", device);
         }
         apply_device_certificates(command)?;
         Ok(())
@@ -125,6 +147,23 @@ impl ManagedFirmwareEnvironment {
         command.env("WIFI_SSID", self.wifi_ssid.as_deref().unwrap_or(""));
         command.env("WIFI_PASS", self.wifi_password.as_deref().unwrap_or(""));
     }
+}
+
+fn validate_ota_credential(device: &str, token: &str, gateway: Option<&Value>) -> Result<(), BuildFailure> {
+    if gateway.is_some() && (device.is_empty() || token.is_empty()) {
+        return Err(BuildFailure::new("Protected OTA builds require DEVICE_ID and DEVICE_OTA_TOKEN in the server's .env"));
+    }
+    if !token.is_empty() && (!(32..=256).contains(&token.len())
+        || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))) {
+        return Err(BuildFailure::new("Invalid DEVICE_OTA_TOKEN format in .env"));
+    }
+    if let Some(auth) = gateway {
+        let digest = format!("{:x}", Sha256::digest(token.as_bytes()));
+        if auth.get("devices").and_then(|devices| devices.get(device)).and_then(Value::as_str) != Some(digest.as_str()) {
+            return Err(BuildFailure::new("DEVICE_OTA_TOKEN in .env does not match the gateway entry for DEVICE_ID"));
+        }
+    }
+    Ok(())
 }
 
 fn apply_device_certificates(command: &mut Command) -> Result<(), BuildFailure> {
@@ -382,7 +421,7 @@ impl FirmwareBuilder for LocalFirmwareBuilder {
                 std::fs::create_dir_all(target_dir).map_err(|e| BuildFailure::new(e.to_string()))?;
                 cargo.args(["--", "-C", "codegen-units=1"]).env("TEMP", target_dir).env("TMP", target_dir);
             }
-            self.managed_environment.apply(&mut cargo)?;
+            self.managed_environment.apply(&mut cargo, &self.public_base_url)?;
             let _ = logs.send(
                 "Managed firmware network configuration loaded from the server environment"
                     .to_owned(),
@@ -639,6 +678,17 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{CargoLine, parse_cargo_line, select_elf};
+
+    #[test]
+    fn protected_build_rejects_missing_or_wrong_device_token() {
+        use sha2::{Digest, Sha256};
+        let token = "fixture-token-for-node-a-0123456789";
+        let auth = serde_json::json!({"devices":{"node-a":format!("{:x}", Sha256::digest(token.as_bytes()))}});
+        assert!(super::validate_ota_credential("node-a", "", Some(&auth)).is_err());
+        assert!(super::validate_ota_credential("node-b", token, Some(&auth)).is_err());
+        assert!(super::validate_ota_credential("node-a", token, Some(&auth)).is_ok());
+        assert!(super::validate_ota_credential("", "", None).is_ok());
+    }
 
     #[test]
     fn managed_wifi_is_optional_and_preserves_literal_credentials() {

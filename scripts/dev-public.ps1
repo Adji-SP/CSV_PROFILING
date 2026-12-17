@@ -15,4 +15,8 @@ $parameters = @{
     SmokeTest = $SmokeTest
 }
 if ($PythonExe) { $parameters.PythonExe = $PythonExe }
+$funnelBroker = Join-Path $env:LOCALAPPDATA 'csv-mqtt-funnel'
+if (Test-Path -LiteralPath (Join-Path $funnelBroker 'mosquitto.dashboard.conf') -PathType Leaf) {
+    $parameters.MqttDataDir = $funnelBroker
+}
 & (Join-Path $PSScriptRoot 'dev.ps1') @parameters

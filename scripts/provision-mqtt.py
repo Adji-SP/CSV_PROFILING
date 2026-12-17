@@ -71,7 +71,7 @@ def provision(args):
             "MQTT_CA_FILE": (folder / "ca.crt").as_posix(),
             "MQTT_CERT_FILE": None, "MQTT_KEY_FILE": None,
             "DEVICE_ID": args.device_id,
-            "DEVICE_MQTT_URL": f"mqtts://{args.address}:{args.port}",
+            "DEVICE_MQTT_URL": f"mqtts://{args.address}:{10000 if args.funnel else args.port}",
             "DEVICE_MQTT_USERNAME": args.device_id, "DEVICE_MQTT_PASSWORD": device_password,
             "DEVICE_MQTT_CA_FILE": (folder / "ca.crt").as_posix(),
             "DEVICE_MQTT_CA_PEM": None, "DEVICE_MQTT_CERT_PEM": None, "DEVICE_MQTT_KEY_PEM": None,
@@ -103,6 +103,7 @@ if __name__ == "__main__":
     for key in ("root", "data-dir", "passwd-tool", "device-id", "address"):
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--port", type=int, default=8883)
+    parser.add_argument("--funnel", action="store_true")
     try:
         provision(parser.parse_args())
     except (OSError, ValueError):

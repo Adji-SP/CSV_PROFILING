@@ -2,6 +2,7 @@ param(
     [switch]$CheckOnly,
     [switch]$SmokeTest,
     [switch]$WithMqtt,
+    [string]$MqttDataDir = (Join-Path $env:LOCALAPPDATA 'csv-mqtt'),
     [switch]$PromptPortConflicts,
     [switch]$AllowLanDevices,
     [string]$LanAddress,
@@ -130,7 +131,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Login gateway setup is incomplete. Run scripts/setup-dashboard-login.ps1.' }
         } finally { Pop-Location }
     }
-    if ($WithMqtt) { & (Join-Path $PSScriptRoot 'start-mqtt.ps1') -PromptPortConflicts:$PromptPortConflicts }
+    if ($WithMqtt) { & (Join-Path $PSScriptRoot 'start-mqtt.ps1') -DataDir $MqttDataDir -PromptPortConflicts:$PromptPortConflicts }
     # Compile before starting either service; do not leave Flask half-running if Cargo fails.
     & cargo build --manifest-path (Join-Path $projectRoot 'ota-server\Cargo.toml') --target-dir $targetDir
     if ($LASTEXITCODE -ne 0) { throw 'Rust compilation failed. Neither service was started.' }

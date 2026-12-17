@@ -143,6 +143,14 @@ try {
     if (([string] $env:WIFI_PASS).Contains([char]0)) { throw 'Wi-Fi password cannot contain null characters.' }
     $env:WIFI_SSID = [string] $WifiSsid
     $env:OTA_SERVER_URL = $ServerUrl.TrimEnd('/')
+    $protectedOta = ($server.Host -like '*.ts.net') -or
+        ($env:GATEWAY_PUBLIC_URL -and $env:GATEWAY_PUBLIC_URL.TrimEnd('/') -eq $env:OTA_SERVER_URL)
+    if ($protectedOta -and (-not $env:DEVICE_ID -or -not $env:DEVICE_OTA_TOKEN)) {
+        throw 'Set DEVICE_ID and DEVICE_OTA_TOKEN in the selected .env before building firmware for this OTA gateway.'
+    }
+    if ($env:DEVICE_OTA_TOKEN -and $env:DEVICE_OTA_TOKEN -cnotmatch '^[A-Za-z0-9_-]{32,256}\z') {
+        throw 'DEVICE_OTA_TOKEN in the selected .env has an invalid format.'
+    }
     $env:DEVICE_NAME = $DeviceName
     $env:FIRMWARE_VERSION = $Version
     if ($env:DEVICE_MQTT_URL) {
