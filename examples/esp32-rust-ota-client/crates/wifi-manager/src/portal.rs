@@ -258,24 +258,37 @@ fn ap_request(req: &mut Request<&mut EspHttpConnection<'_>>) -> bool {
     let Ok(raw) = req.connection().raw_connection() else {
         return false;
     };
-    let Ok(source) = raw.source_ipv4() else {
-        return false;
-    };
-    if source.octets()[..3] != [192, 168, 4] {
-        return false;
-    }
+    let fd = unsafe { sys::httpd_req_to_sockfd(raw.handle()) };
+    fd >= 0
+        && socket_ipv4(fd, false).is_some_and(|ip| ip[..3] == [192, 168, 4])
+        && socket_ipv4(fd, true) == Some([192, 168, 4, 1])
+}
+
+fn socket_ipv4(fd: i32, local: bool) -> Option<[u8; 4]> {
+    let mut address = sys::sockaddr_storage::default();
+    let mut len = std::mem::size_of_val(&address) as sys::socklen_t;
+    let ptr = std::ptr::from_mut(&mut address).cast::<sys::sockaddr>();
+    // lwIP reports IPv4 clients as IPv4-mapped IPv6 on a dual-stack listener.
+    // sockaddr_storage has room and alignment for either address structure.
     unsafe {
-        let fd = sys::httpd_req_to_sockfd(raw.handle());
-        if fd < 0 {
-            return false;
+        let result = if local {
+            sys::lwip_getsockname(fd, ptr, &mut len)
+        } else {
+            sys::lwip_getpeername(fd, ptr, &mut len)
+        };
+        if result != 0 {
+            return None;
         }
-        let mut address: sys::sockaddr_in = std::mem::zeroed();
-        let mut len = std::mem::size_of::<sys::sockaddr_in>() as sys::socklen_t;
-        let result =
-            sys::lwip_getsockname(fd, &mut address as *mut _ as *mut sys::sockaddr, &mut len);
-        result == 0
-            && i32::from(address.sin_family) == sys::AF_INET as i32
-            && u32::from_be(address.sin_addr.s_addr) == u32::from_be_bytes([192, 168, 4, 1])
+        match u32::from(address.ss_family) {
+            sys::AF_INET if len as usize >= std::mem::size_of::<sys::sockaddr_in>() => {
+                Some((*ptr.cast::<sys::sockaddr_in>()).sin_addr.s_addr.to_ne_bytes())
+            }
+            sys::AF_INET6 if len as usize >= std::mem::size_of::<sys::sockaddr_in6>() => {
+                let bytes = (*ptr.cast::<sys::sockaddr_in6>()).sin6_addr.un.u8_addr;
+                std::net::Ipv6Addr::from(bytes).to_ipv4_mapped().map(|ip| ip.octets())
+            }
+            _ => None,
+        }
     }
 }
 
