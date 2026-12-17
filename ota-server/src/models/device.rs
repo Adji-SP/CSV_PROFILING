@@ -81,6 +81,8 @@ pub struct OtaStatusRequest {
 
 #[derive(Debug, Serialize)]
 pub struct UpdateResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replay_run_id: Option<String>,
     pub update_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firmware_id: Option<String>,
@@ -99,6 +101,7 @@ pub struct UpdateResponse {
 impl UpdateResponse {
     pub const fn none() -> Self {
         Self {
+            replay_run_id: None,
             update_available: false,
             firmware_id: None,
             version: None,

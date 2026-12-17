@@ -88,7 +88,8 @@ class Proxy:
         url = URL(upstream + request.raw_path, encoded=True)
         headers = {k: v for k, v in request.headers.items() if k.lower() in REQUEST_HEADERS}
         headers["Host"] = URL(self.config.origin).authority
-        if request.path.startswith(("/api/ota/console/", "/api/tinyml/")):
+        replay = re.fullmatch(r"/api/ota/devices/[A-Za-z0-9_-]{1,128}/replay", request.path)
+        if request.path.startswith(("/api/ota/console/", "/api/tinyml/")) or (replay and request.method == "POST"):
             headers["Authorization"] = f"Bearer {self.config.viewer_token}"
         if self.auth.same_origin(request):
             headers["Origin"] = self.config.origin

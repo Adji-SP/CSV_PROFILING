@@ -43,6 +43,8 @@ impl Settings {
     }
 }
 pub struct TinyMl {
+    // Short-lived commands; restarting the server cancels pending requests.
+    pub replay_requests: Mutex<std::collections::HashMap<String, (String, std::time::Instant)>>,
     pub repo: Repository,
     pub settings: Settings,
     pub events: broadcast::Sender<Value>,
@@ -53,6 +55,7 @@ impl TinyMl {
     pub fn new(storage: &Storage, settings: Settings) -> Arc<Self> {
         let (events, _) = broadcast::channel(256);
         Arc::new(Self {
+            replay_requests: Mutex::new(Default::default()),
             repo: Repository {
                 pool: storage.pool().clone(),
             },
@@ -68,6 +71,12 @@ impl TinyMl {
         let _guard = self.ingestion.lock().await;
         let outcome = self.repo.ingest(topic, &parsed, payload).await?;
         if let Some((run, event)) = outcome {
+            if matches!(parsed.data, protocol::Data::Start(_)) {
+                let mut requests = self.replay_requests.lock().await;
+                if requests.get(&parsed.envelope.device_id).is_some_and(|(id, _)| Some(id) == parsed.envelope.run_id.as_ref()) {
+                    requests.remove(&parsed.envelope.device_id);
+                }
+            }
             let _=self.events.send(json!({"type":event,"device_id":parsed.envelope.device_id,"run_id":run.as_ref().map(|r|&r.id),"data":run.as_ref().map(|r|r.view())}));
             return Ok(true);
         }

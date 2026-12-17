@@ -21,7 +21,7 @@ async function main() {
   await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
   let browser;
   try {
-    browser=await chromium.launch({headless:true});
+    browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL || undefined});
     const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
     let secureRequests=0;
     page.on("pageerror",error => errors.push(error.message));
@@ -35,6 +35,11 @@ async function main() {
           await route.fulfill({status:401,json:{error:{message:"Invalid viewer token"}}});
         } else await route.fulfill({json:[{device_id:"node",name:"Test board"}]});
         return;
+      }
+      if(p==="/api/ota/devices/node/replay"){
+        assert.equal(route.request().method(),"POST");
+        assert.equal(route.request().headers().authorization,"Bearer test-viewer-token");
+        await route.fulfill({json:{run_id:"wire-1",expires_in_seconds:120}});return;
       }
       if(!p.startsWith("/api/tinyml")){await route.fulfill({json:p==="/api/ota/devices"?[{device_id:"node",name:"Test board"}]:p.endsWith("status")?{status:"online"}:[]});return;}
       secureRequests++;
@@ -106,6 +111,10 @@ async function main() {
     await page.locator("#viewer-access-token").fill("test-viewer-token");
     await page.locator("#viewer-access-connect").click();
     await page.locator("#tml-device:enabled").waitFor();
+    assert.equal(await page.locator("#tml-replay").isDisabled(),true);
+    await page.locator("#tml-device").selectOption("node");
+    await page.locator("#tml-replay").click();
+    await page.locator("#tml-replay-state").filter({hasText:"Device acknowledged"}).waitFor();
     assert.equal(await page.locator("#viewer-access-token").isHidden(),true);
     await page.getByRole("button",{name:"Fixture run",exact:true}).click();
     await page.locator("#tml-report-state").filter({hasText:"Saved"}).waitFor();

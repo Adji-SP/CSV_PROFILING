@@ -2,6 +2,7 @@ param(
     [switch]$CheckOnly,
     [switch]$SmokeTest,
     [switch]$WithMqtt,
+    [switch]$PromptPortConflicts,
     [switch]$AllowLanDevices,
     [string]$LanAddress,
     [switch]$PublicOta,
@@ -72,10 +73,16 @@ if ($PublicOta -and -not $Gateway) {
     throw 'Use -LanAddress with -AllowLanDevices.'
 }
 
+. (Join-Path $PSScriptRoot 'port-conflict.ps1')
 function Assert-PortAvailable([int]$Port) {
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $Port)
     try { $listener.Start() }
-    catch { throw "Port $Port is in use. Stop the existing project launcher or choose another -ApiPort; no process was stopped." }
+    catch {
+        if (-not $PromptPortConflicts) { throw "Port $Port is in use." }
+        $owners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+        Resolve-PortConflict $Port $owners.OwningProcess
+        $listener.Start()
+    }
     finally { $listener.Stop() }
 }
 Assert-PortAvailable 5173
@@ -123,7 +130,7 @@ try {
             if ($LASTEXITCODE -ne 0) { throw 'Login gateway setup is incomplete. Run scripts/setup-dashboard-login.ps1.' }
         } finally { Pop-Location }
     }
-    if ($WithMqtt) { & (Join-Path $PSScriptRoot 'start-mqtt.ps1') }
+    if ($WithMqtt) { & (Join-Path $PSScriptRoot 'start-mqtt.ps1') -PromptPortConflicts:$PromptPortConflicts }
     # Compile before starting either service; do not leave Flask half-running if Cargo fails.
     & cargo build --manifest-path (Join-Path $projectRoot 'ota-server\Cargo.toml') --target-dir $targetDir
     if ($LASTEXITCODE -ne 0) { throw 'Rust compilation failed. Neither service was started.' }

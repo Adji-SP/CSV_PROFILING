@@ -157,8 +157,16 @@ impl Repository {
                 "tinyml.metrics.updated"
             }
             Data::Complete(c) => {
+                let mut final_status = c.status.as_deref();
+                if let Some(expected) = e.other.get("expected_samples").and_then(|n| n.as_u64()) {
+                    let received: i64 = sqlx::query_scalar("SELECT samples FROM tinyml_runs WHERE id=$1")
+                        .bind(&run_key).fetch_one(&mut *tx).await?;
+                    if final_status == Some("completed") && expected != received as u64 {
+                        final_status = Some("failed");
+                    }
+                }
                 sqlx::query("UPDATE tinyml_runs SET status='completing',final_status=$1,completed_at_device=$2,completed_at_server=$3,complete_json=$4 WHERE id=$5")
-                    .bind(&c.status).bind(&e.timestamp).bind(&now).bind(json!({"data":e.data,"other":e.other}).to_string()).bind(&run_key).execute(&mut *tx).await?;
+                    .bind(final_status).bind(&e.timestamp).bind(&now).bind(json!({"data":e.data,"other":e.other}).to_string()).bind(&run_key).execute(&mut *tx).await?;
                 "tinyml.run.completing"
             }
             Data::Event | Data::Status => {

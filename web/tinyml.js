@@ -12,6 +12,10 @@
   let token = "", socket, retry, timer, generation = 0, reconnectDelay = 1000;
   let socketConnected = false, mqttEnabled = true, mqttConfigured = false, mqttConnected = false;
   let selected = null, runPage = 1, resultPage = 1, chartRows = [];
+  let replayPending = null, replayTimeout;
+  function replayControls() {
+    el("replay").disabled = !token || !mqttEnabled || !mqttConnected || !el("device").value || !!replayPending;
+  }
   let refreshing = false, refreshAgain = false, lastMetrics = 0, reportIsFinal = false;
   function message(text) { el("message").textContent = text; }
   function connectionState(text,state="offline") {
@@ -19,6 +23,7 @@
     el("connection").innerHTML='<span class="tml-connection-dot"></span>Feed: '+esc(text);
   }
   function feedState() {
+    replayControls();
     if (!token) connectionState("Disconnected");
     else if (!mqttEnabled) connectionState("Reporting disabled");
     else if (!mqttConfigured) connectionState("Broker not configured");
@@ -68,6 +73,11 @@
     if (el("device").value) q.set("device_id",el("device").value);
     if (el("run-status").value) q.set("status",el("run-status").value);
     const runs = await request(`/runs?${q}`);
+    if (replayPending && runs.items.some(r => r.run_id === replayPending)) {
+      clearTimeout(replayTimeout);
+      el("replay-state").textContent = "Device acknowledged the replay. Select its run below.";
+      replayPending = null; replayControls();
+    }
     el("runs").innerHTML = runs.items.map(r => `<tr><td><button class="btn-ghost-sm" data-run="${esc(r.id)}">${esc(r.run_name || r.run_id)}</button><small>${esc(r.run_id)}</small></td><td>${esc(r.device_id)}</td><td>${esc(r.model?.name)}<small>${esc(r.model?.version)}</small></td><td>${esc(r.mode)}</td><td>${esc(time(r.started_at_server))}</td><td>${fmt(r.duration_seconds)} s</td><td>${fmt(r.samples,0)}</td><td>${pct(r.accuracy)}</td><td>${fmt(r.mean_inference_ms)}</td><td>${esc(r.status)}</td></tr>`).join("") || '<tr><td colspan="10" class="table-empty">No runs yet.</td></tr>';
     pagination("runs",runPage,runs.total,20);
     showRunsState(runs.total,true);
@@ -183,6 +193,8 @@
     ws.onerror=() => message("Live connection unavailable. Check the server and allowed origin.");
   }
   function disconnectLocal() {
+    clearTimeout(replayTimeout); replayPending=null; el("replay").disabled=true;
+    el("replay-state").textContent="Select a device with E-nose replay firmware.";
     generation++;clearTimeout(retry);clearTimeout(timer);timer=null;token="";socket?.close();socket=null;
     socketConnected=false;mqttConnected=false;
     selected=null;el("detail").classList.add("hidden");
@@ -217,6 +229,27 @@
     document.getElementById("viewer-access-token").focus();
   }));
   el("run-filter").addEventListener("submit",guarded(async () => {runPage=1;await overview();}));
+  el("device").addEventListener("change",replayControls);
+  el("replay").addEventListener("click",guarded(async () => {
+    const device = el("device").value, session = generation;
+    if (!device || el("replay").disabled) return;
+    replayPending = "sending"; replayControls();
+    try {
+      const response = await fetch(`${OTA_API_BASE}/api/ota/devices/${encodeURIComponent(device)}/replay`, {method:"POST",credentials:"include",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:"{}"});
+      const data = await response.json();
+      if (session !== generation) return;
+      if (!response.ok) throw new Error(data.error?.message || "Replay request failed.");
+      replayPending=data.run_id; runPage=1; el("run-status").value="";
+      el("replay-state").textContent=`Waiting for ${device} to start replay.`;
+      replayTimeout=setTimeout(() => {
+        replayPending=null; replayControls();
+        el("replay-state").textContent="No start observed. Check device firmware, OTA polling and MQTT.";
+      }, data.expires_in_seconds * 1000);
+      schedule();
+    } catch(error) {
+      if(session===generation){replayPending=null; replayControls(); el("replay-state").textContent=error.message;}
+    }
+  }));
   el("result-filter").addEventListener("submit",guarded(async () => {resultPage=1;if(selected) await results(selected);}));
   el("runs").addEventListener("click",guarded(async event => {
     const button=event.target.closest("button[data-run]");if(!button) return;

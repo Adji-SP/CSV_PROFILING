@@ -480,7 +480,9 @@
         <div id="tml-overview" class="tml-stats"></div>
         <div class="card tml-panel">
           <div class="tml-heading tml-runs-head">
-            <div><span class="tml-eyebrow">History</span><h2>Inference runs</h2></div>
+            <div><span class="tml-eyebrow">History</span><h2>Inference runs</h2>
+              <button id="tml-replay" class="btn-sm" type="button" disabled>Run on ESP32</button>
+              <small id="tml-replay-state" role="status">Select a device with E-nose replay firmware.</small></div>
             <form id="tml-run-filter" class="tml-toolbar"><label>Device filter<select id="tml-device" class="pg-input" disabled><option value="">All devices</option></select></label><label>Status<select id="tml-run-status" class="pg-input" disabled><option value="">All states</option><option>created</option><option>running</option><option>completing</option><option>completed</option><option>failed</option><option>cancelled</option><option>timed_out</option></select></label><button class="btn-sm" disabled><span aria-hidden="true">&#8635;</span> Refresh</button></form>
           </div>
           <div class="table-scroll"><table class="sessions-table ota-table"><thead><tr><th>Run</th><th>Device</th><th>Model</th><th>Mode</th><th>Started</th><th>Duration</th><th>Samples</th><th>Accuracy</th><th>Mean ms</th><th>Status</th></tr></thead><tbody id="tml-runs"><tr><td colspan="10">No runs loaded.</td></tr></tbody></table></div>

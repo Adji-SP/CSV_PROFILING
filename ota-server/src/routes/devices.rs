@@ -132,20 +132,47 @@ pub async fn cancel_update(
     Ok(Json(state.storage.cancel_update(&device_id).await?))
 }
 
+pub async fn request_replay(State(state): State<AppState>, Path(device_id): Path<String>, headers: axum::http::HeaderMap) -> ApiResult<Json<serde_json::Value>> {
+    let token = headers.get("authorization").and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).unwrap_or("");
+    if !crate::console::authorized(&state.console, token) {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Connect monitoring access first"));
+    }
+    state.storage.get_device(&device_id).await?;
+    if !state.tinyml.settings.enabled || !state.console.mqtt_connected() {
+        return Err(ApiError::conflict("REPORTING_OFFLINE", "Connect the reporting broker first"));
+    }
+    let mut requests = state.tinyml.replay_requests.lock().await;
+    requests.retain(|_, (_, created)| created.elapsed().as_secs() < 120);
+    let (id, created) = requests.entry(device_id).or_insert_with(|| (Uuid::new_v4().to_string(), std::time::Instant::now()));
+    Ok(Json(serde_json::json!({"run_id": id, "expires_in_seconds": 120u64.saturating_sub(created.elapsed().as_secs())})))
+}
+
+#[derive(serde::Deserialize)]
+pub struct ReplayCapability { replay: Option<String> }
+
 pub async fn check_update(
     State(state): State<AppState>,
-    Path(device_id): Path<String>
+    Path(device_id): Path<String>,
+    axum::extract::Query(capability): axum::extract::Query<ReplayCapability>
 ) -> ApiResult<Json<UpdateResponse>> {
     let device = state.storage.get_device(&device_id).await?;
-    let Some(firmware_id) = device.desired_firmware_id else {
-        return Ok(Json(UpdateResponse::none()));
+    let firmware = match device.desired_firmware_id {
+        Some(id) => Some(state.storage.get_firmware(&id).await?),
+        None => None,
     };
-    let firmware = state.storage.get_firmware(&firmware_id).await?;
-    if firmware.target != device.chip || firmware.version == device.current_version {
-        return Ok(Json(UpdateResponse::none()));
-    }
+    let Some(firmware) = firmware.filter(|f| f.target == device.chip && f.version != device.current_version) else {
+        let mut response = UpdateResponse::none();
+        if capability.replay.as_deref() == Some("enose-v1") {
+            let requests = state.tinyml.replay_requests.lock().await;
+            if let Some((id, created)) = requests.get(&device_id) {
+                if created.elapsed().as_secs() < 120 { response.replay_run_id = Some(id.clone()); }
+            }
+        }
+        return Ok(Json(response));
+    };
     Ok(
         Json(UpdateResponse {
+            replay_run_id: None,
             update_available: true,
             firmware_id: Some(firmware.id.clone()),
             version: Some(firmware.version),

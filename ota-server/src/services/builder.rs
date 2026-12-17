@@ -354,14 +354,18 @@ impl FirmwareBuilder for LocalFirmwareBuilder {
         // composition-to-image generation isolated when builds are queued at once.
         let _build_guard = self.build_lock.lock().await;
         let target_dir = &self.cargo_target_dir;
+        // The Windows Xtensa linker can exceed the process command-line limit
+        // when thin LTO emits many object files for the composed binary.
+        let short_link = cfg!(windows) && managed_application;
+        let subcommand = if short_link { "rustc" } else { "build" };
         let _ = logs.send(format!("Cargo output directory: {}", target_dir.display()));
         let _ = logs.send(format!(
-            "$ cargo build --release --target {}",
-            spec.rust_target
+            "$ cargo {subcommand} --release --target {}{}",
+            spec.rust_target, if short_link { " -- -C codegen-units=1" } else { "" }
         ));
         let mut cargo = Command::new("cargo");
         cargo
-            .arg("build")
+            .arg(subcommand)
             .arg("--release")
             .arg("--target")
             .arg(spec.rust_target)
@@ -374,6 +378,10 @@ impl FirmwareBuilder for LocalFirmwareBuilder {
             .env("FIRMWARE_VERSION", &request.version)
             .env("OTA_SERVER_URL", &self.public_base_url);
         if managed_application {
+            if short_link {
+                std::fs::create_dir_all(target_dir).map_err(|e| BuildFailure::new(e.to_string()))?;
+                cargo.args(["--", "-C", "codegen-units=1"]).env("TEMP", target_dir).env("TMP", target_dir);
+            }
             self.managed_environment.apply(&mut cargo)?;
             let _ = logs.send(
                 "Managed firmware network configuration loaded from the server environment"

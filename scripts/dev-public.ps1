@@ -7,6 +7,7 @@ $hostname = ([string]$state.Self.DNSName).TrimEnd('.')
 if (-not $hostname) { throw 'Tailscale did not return the fixed hostname.' }
 $parameters = @{
     Gateway = $true
+    PromptPortConflicts = -not ($CheckOnly -or $SmokeTest)
     PublicFrontendHost = $hostname
     PublicApiUrl = "https://$hostname"
     WithMqtt = -not $WithoutMqtt

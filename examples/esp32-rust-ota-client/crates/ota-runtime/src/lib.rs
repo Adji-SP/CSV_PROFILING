@@ -56,6 +56,7 @@ struct OtaStatusRequest<'a> {
 
 #[derive(Debug, Deserialize)]
 struct UpdateResponse {
+    replay_run_id: Option<String>,
     update_available: bool,
     firmware_id: Option<String>,
     version: Option<String>,
@@ -237,6 +238,7 @@ fn get_update(
         "{}/api/ota/devices/{}/update",
         config.server_url, config.device_id
     );
+    let url = if firmware_app_api::tinyml::replay_ready() { format!("{url}?replay=enose-v1") } else { url };
     let authorization = format!("Bearer {}", config.device_token);
     let mut headers = vec![("accept", "application/json")];
     if !config.device_token.is_empty() { headers.push(("authorization", authorization.as_str())); }
@@ -247,7 +249,8 @@ fn get_update(
     }
     let mut buffer = [0_u8; 4096];
     let count = try_read_full(&mut response, &mut buffer).map_err(|error| error.0)?;
-    let update: UpdateResponse = serde_json::from_slice(&buffer[..count])?;
+    let mut update: UpdateResponse = serde_json::from_slice(&buffer[..count])?;
+    if let Some(id) = update.replay_run_id.take() { firmware_app_api::tinyml::offer_replay(id); }
     if update.version.as_deref() == Some(config.current_version.as_str()) {
         return Ok(None);
     }

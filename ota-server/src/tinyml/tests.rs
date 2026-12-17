@@ -113,6 +113,20 @@ async fn run_id(s: &TinyMl) -> String {
         .into()
 }
 #[tokio::test]
+async fn embedded_replay_acknowledges_request_and_detects_missing_samples() {
+    let (_dir, service) = fixture().await;
+    service.replay_requests.lock().await.insert("node".into(), ("run-1".into(), std::time::Instant::now()));
+    send(&service, MessageType::RunStart, "start", json!({"mode":"evaluation"})).await;
+    assert!(service.replay_requests.lock().await.is_empty());
+    let (topic, bytes) = payload(MessageType::RunComplete, "finished", json!({"status":"completed","samples_processed":180}));
+    let mut envelope: Value = serde_json::from_slice(&bytes).unwrap();
+    envelope["other"]["expected_samples"] = json!(180);
+    service.ingest(&topic, envelope.to_string().as_bytes()).await.unwrap();
+    service.maintain().await.unwrap();
+    assert_eq!(service.repo.run(&run_id(&service).await).await.unwrap().status, "failed");
+}
+
+#[tokio::test]
 async fn lifecycle_dedup_filters_report_and_custom_json() {
     let (_dir, s) = fixture().await;
     assert!(

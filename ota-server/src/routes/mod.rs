@@ -59,6 +59,7 @@ pub fn router(state: AppState) -> Router {
             post(devices::heartbeat),
         )
         .route("/api/ota/devices/{device_id}/deploy", post(devices::deploy))
+        .route("/api/ota/devices/{device_id}/replay", post(devices::request_replay))
         .route(
             "/api/ota/devices/{device_id}/update",
             get(devices::check_update).delete(devices::cancel_update),

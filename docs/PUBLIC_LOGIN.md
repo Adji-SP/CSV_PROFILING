@@ -30,6 +30,10 @@ from this computer's Tailscale hostname.
 
 Stop your previous project launcher with Ctrl+C, then start the authenticated stack:
 
+`run-tailscale.bat` in the repository root starts this profile with MQTT.
+Double-click it and leave its window open while using the dashboard.
+Use `run-tailscale.bat -CheckOnly` for a local preflight.
+
 ```powershell
 .\scripts\dev-public.ps1
 ```

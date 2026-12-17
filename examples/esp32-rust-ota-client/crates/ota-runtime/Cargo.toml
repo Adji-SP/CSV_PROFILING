@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+firmware-app-api = { path = "../application-api" }
 anyhow = "1"
 embedded-svc = "0.29.0"
 esp-idf-svc = "0.52.1"

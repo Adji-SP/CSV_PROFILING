@@ -9,6 +9,16 @@ use std::sync::{
 pub use tinyml_protocol::*;
 static QUEUE: OnceLock<SyncSender<Packet>> = OnceLock::new();
 static DROPPED: AtomicU32 = AtomicU32::new(0);
+static REPLAY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static REPLAY_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_replay_ready(ready: bool) { REPLAY_READY.store(ready, Ordering::Release); }
+pub fn replay_ready() -> bool { REPLAY_READY.load(Ordering::Acquire) }
+pub fn offer_replay(id: String) {
+    if valid_id(&id) && replay_ready() {
+        REPLAY.lock().unwrap().get_or_insert(id);
+    }
+}
+pub fn take_replay() -> Option<String> { REPLAY.lock().unwrap().take() }
 pub const MAX_PAYLOAD: usize = 4096;
 pub struct Packet {
     pub topic: String,

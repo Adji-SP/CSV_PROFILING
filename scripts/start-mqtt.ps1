@@ -1,9 +1,11 @@
 #requires -Version 5.1
 param(
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA 'csv-mqtt'),
-    [string]$MosquittoDir = 'F:\Mosquito'
+    [string]$MosquittoDir = 'F:\Mosquito',
+    [switch]$PromptPortConflicts
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'port-conflict.ps1')
 $config = Join-Path $DataDir 'mosquitto.dashboard.conf'
 $broker = Join-Path $MosquittoDir 'mosquitto.exe'
 if (-not (Test-Path -LiteralPath $config) -or -not (Test-Path -LiteralPath $broker)) {
@@ -16,12 +18,18 @@ if (-not $ports.Count) { throw 'No MQTT listeners configured.' }
 $running = @()
 foreach ($port in $ports) {
     $listener = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+    $foreign = @()
     foreach ($entry in $listener) {
         $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($entry.OwningProcess)"
-        if ($process.ExecutablePath -ne $broker -or -not $process.CommandLine.Contains($config)) {
-            throw "Port $port belongs to another process; nothing was stopped."
+        if ($process.ExecutablePath -ne $broker -or -not $process.CommandLine -or -not $process.CommandLine.Contains($config)) {
+            $foreign += $entry.OwningProcess
+            continue
         }
         $running += $process.ProcessId
+    }
+    if ($foreign.Count) {
+        if (-not $PromptPortConflicts) { throw "Port $port is in use by PID(s) $($foreign -join ', ')." }
+        Resolve-PortConflict $port $foreign
     }
 }
 if ($running.Count) {
