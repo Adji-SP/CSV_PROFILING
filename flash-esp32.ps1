@@ -18,6 +18,7 @@ param(
     [switch] $BuildOnly,
     [switch] $CheckOnly,
     [switch] $ProvisionWifi,
+    [switch] $WithoutMqtt,
     [string] $WifiSsid,
     [Security.SecureString] $WifiPassword,
     [string] $ServerUrl,
@@ -47,7 +48,7 @@ function Invoke-Tool {
 try {
     if ($env:OS -ne 'Windows_NT') { throw 'This helper is for Windows PowerShell.' }
     . (Join-Path $PSScriptRoot 'scripts\env-file.ps1')
-    Import-FirmwareEnvironment -Path $EnvFile -Root $PSScriptRoot
+    Import-FirmwareEnvironment -Path $EnvFile -Root $PSScriptRoot -WithoutMqtt:$WithoutMqtt
     if (-not $WifiSsid) { $WifiSsid = $env:WIFI_SSID }
     if ($ProvisionWifi) { $WifiSsid = ''; $WifiPassword = $null; $env:WIFI_PASS = '' }
     if (-not $ServerUrl) { $ServerUrl = $env:OTA_SERVER_URL }

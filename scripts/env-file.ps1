@@ -65,7 +65,8 @@ function Read-ProjectEnv {
 }
 
 function Import-FirmwareEnvironment {
-    param([Parameter(Mandatory)][string] $Path, [Parameter(Mandatory)][string] $Root)
+    param([Parameter(Mandatory)][string] $Path, [Parameter(Mandatory)][string] $Root,
+        [switch] $WithoutMqtt)
     $values = Read-ProjectEnv $Path
     # These settings describe the board being flashed and come from the selected file.
     foreach ($name in 'DEVICE_ID', 'DEVICE_OTA_TOKEN', 'GATEWAY_PUBLIC_URL') {
@@ -78,6 +79,12 @@ function Import-FirmwareEnvironment {
             'DEVICE_MQTT_CA_PEM', 'DEVICE_MQTT_CERT_PEM', 'DEVICE_MQTT_KEY_PEM',
             'DEVICE_MQTT_CA_FILE', 'DEVICE_MQTT_CERT_FILE', 'DEVICE_MQTT_KEY_FILE')) {
         if ($values.ContainsKey($name)) { [Environment]::SetEnvironmentVariable($name, $values[$name], 'Process') }
+    }
+    if ($WithoutMqtt) {
+        Get-ChildItem Env:DEVICE_MQTT_* | ForEach-Object {
+            [Environment]::SetEnvironmentVariable($_.Name, $null, 'Process')
+        }
+        return
     }
     foreach ($kind in @('CA', 'CERT', 'KEY')) {
         $fileName = "DEVICE_MQTT_${kind}_FILE"
