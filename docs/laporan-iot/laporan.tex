@@ -1,0 +1,81 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.90]{helvet}
+\usepackage{courier}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,tabularx,longtable}
+\usepackage{xcolor}
+\usepackage{caption,enumitem,listings,tikz,lscape}
+\IfFileExists{natbib.sty}{\usepackage[numbers,sort&compress]{natbib}}{}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\input{diagram}
+\input{swimlane}
+\input{nilai}
+\newcommand{\ind}[1]{\textsf{#1}}
+\newcommand{\refg}[1]{Gambar~\ref{#1}}
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\contentsname}{Daftar Isi}
+\renewcommand{\refname}{Daftar Pustaka}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\emergencystretch}{2em}
+\begin{document}
+\noindent{\sffamily\bfseries\small LAPORAN TEKNIS PENUGASAN TEKNOLOGI IoT -- KELAS 5C}\par
+\vspace{4pt}\hrule\vspace{8pt}
+\noindent{\sffamily\bfseries\LARGE Dashboard IoT dan Firmware ESP32-S3\par}
+\vspace{4pt}
+\noindent{\large Inferensi gas TinyML, pemantauan jarak jauh, dan pembaruan OTA\par}
+\vspace{9pt}
+\noindent [Nama dan NRP anggota]\par
+\noindent Kelas 5C \quad Kelompok [isi nomor] \quad [Tanggal penyerahan]\par
+\noindent Departemen Teknik Instrumentasi, Institut Teknologi Sepuluh Nopember\par
+\vspace{7pt}\hrule\vspace{12pt}
+\section*{Ringkasan Eksekutif}
+\addcontentsline{toc}{section}{Ringkasan Eksekutif}
+Proyek ini menghubungkan ESP32-S3 dengan dasbor web untuk menyebarkan firmware, memeriksa perangkat, membaca log dari jarak jauh, dan meninjau hasil inferensi. ESP32-S3 mengolah ulang rekaman sensor gas di papan. Dasbor juga mempertahankan alur profil dan pembersihan CSV yang dilayani Flask.
+
+Dari satu rekaman perangkat yang tersimpan, pipeline menerima \RunSamples{} sampel dengan waktu inferensi rata-rata \RunMean{} ms. Dasbor melaporkan akurasi label \RunAccuracy\%. Angka itu menggambarkan kecocokan label pada replay ini dan perlu dibaca bersama konteks firmware serta evaluasi konsentrasi. Akurasi lintas perangkat dan kinerja dengan sensor fisik masih memerlukan pengujian. Struktur laporan mengikuti Lampiran D panduan penugasan \cite{panduan}. Implementasi yang dibahas mengacu pada repositori proyek \cite{repo}.
+
+\tableofcontents
+\clearpage
+\input{platform}
+\section{Pengujian dan Bukti}
+\begin{longtable}{@{}p{.27\linewidth}p{.67\linewidth}@{}}
+\toprule
+Skenario & Bukti dan cara membaca\\ \midrule
+\endhead
+Reporting dan Console & \path{scripts/test-tinyml-ui.cjs} mencakup akses viewer bersama, hasil, pemilihan plot dan cetak. Tangkapan layar memakai fixture uji.\\
+Replay ESP32-S3 & \path{dat/replay.dat} dan \path{nilai.tex} mendokumentasikan satu run SQLite. Angka dapat dibuat ulang dengan \path{ekspor.py}.\\
+Pemisahan data & Manifes \path{split.csv} dan \path{verify.py} memeriksa jendela dan reproduksi checkpoint.\\
+OTA, autentikasi dan portal & \path{scripts/test-ota-deploy-ui.cjs}, \path{python/gateway/test_gateway.py}, \path{scripts/test-wifi-portal.cjs} tersedia untuk uji ulang terarah.\\
+Deployment lapangan & Skenario penutupan proyek mencakup langkah berikut. catat versi awal, periksa riwayat build, unggah BIN melalui dashboard, verifikasi versi dan heartbeat setelah reboot, lalu ulangi dengan interupsi jaringan serta target rollback.\\
+\bottomrule
+\end{longtable}
+
+\section{Keterbatasan dan Butir Belum Selesai}
+\begin{itemize}
+\item \textbf{[PERLU VERIFIKASI]} Bandingkan papan yang memakai bobot FP32 dan INT8 pada input replay yang identik. Simpan CSV dari masing-masing perangkat dan catat identitas model.
+\item \textbf{[PERLU VERIFIKASI]} Ukur performa pada sensor fisik, variasi jaringan, beberapa seed, dan rekaman independen. Evaluasi D1 dan D2 di luar hasil D3 yang dilaporkan.
+\item \textbf{[PERLU VERIFIKASI]} Arsipkan bukti rollback setelah interupsi atau self-test gagal, uji MQTT melalui jaringan luar, dan uji PostgreSQL pada sumber daya Azure tujuan.
+\item \textbf{[PERLU VERIFIKASI]} Sepakati pemetaan kontrak MQTT dan OTA terhadap panduan. Bukti pengukuran daya belum tersedia dalam run.
+\end{itemize}
+
+\clearpage
+\section{Pernyataan Integritas}
+\begin{enumerate}
+\item Pembagian kerja aktual: [isi nama, NRP, dan kontribusi setiap anggota berdasarkan pekerjaan yang dilakukan].
+\item Angka pengujian dirujuk ke rekaman SQLite dan artefak eksperimen Python. Tangkapan layar fixture berfungsi sebagai dokumentasi antarmuka.
+\item Daftar pekerjaan yang masih terbuka tercantum pada bagian Keterbatasan. [Tambahkan status terakhir kelompok.]
+\item Butir yang memerlukan verifikasi disertai cakupan pengujian yang masih dibutuhkan.
+\item Paket laporan berisi naskah, gambar, dan ekspor metrik terpilih. [Verifikasi seluruh arsip penyerahan bebas kredensial dan catat rotasi bila ada riwayat publikasi rahasia.]
+\end{enumerate}
+\vspace{9mm}
+Tanda tangan seluruh anggota: \hrulefill
+
+\IfFileExists{IEEEtran.bst}{\bibliographystyle{IEEEtran}}{\bibliographystyle{unsrt}}
+\bibliography{referensi}
+\input{alur-fitur}
+\end{document}

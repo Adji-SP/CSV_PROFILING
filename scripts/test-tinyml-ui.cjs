@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const root = path.resolve(__dirname, "../web");
 const stamp = "2026-01-01T00:00:00Z";
 const run = {id:"test-run",run_id:"wire-1",run_name:"Fixture run",device_id:"node",mode:"evaluation",status:"completed",samples:2,labelled_samples:2,accuracy:.5,mean_confidence:.8,mean_inference_ms:1.5,duration_seconds:2,started_at_server:stamp,model:{name:"Classifier",version:"1"}};
-const rows = [1,2].map(n => ({sample_id:String(n),server_timestamp:stamp,actual_class:"A",predicted_class:n===1?"A":"B",confidence:.8,correct:n===1,inference_us:n*1000,total_pipeline_us:n*1200,chip_temperature_c:null,free_heap_bytes:10000,other:{nested:{signal:n},unsafe:'<img src=x onerror="window.injected=true">'}}));
+const rows = [1,2].map(n => ({sample_id:String(n),server_timestamp:stamp,actual_class:"A",predicted_class:n===1?"A":"B",confidence:.8,correct:n===1,inference_us:n*1000,total_pipeline_us:n*1200,chip_temperature_c:null,free_heap_bytes:10000,other:{nested:{signal:n},gas1_name:"CO",actual_gas1_ppm:n*10,pred_gas1_ppm:n*12,unsafe:'<img src=x onerror="window.injected=true">'}}));
 const report = {generated_at:stamp,run,model:run.model,device:{board:"esp32s3"},classification:{samples:2,accuracy:.5},class_metrics:[{class:"A",support:2,precision:1,recall:.5,f1:2/3}],confusion_matrix:{labels:["A","B"],matrix:[[1,1],[0,0]]},embedded:{inference_ms:{mean:1.5,p95:1.95},thermal:{average_chip_temperature_c:null}},analysis:["1 misclassification from 2 labelled samples."],other:{custom:true}};
 
 async function main() {
@@ -67,6 +67,45 @@ async function main() {
       ws.send(JSON.stringify({notice:"Authenticated; live stream ready"}));
     }));
     await page.goto(`http://127.0.0.1:${server.address().port}/?view=tinyml`);
+    const requestsBeforeSample = secureRequests;
+    await page.getByRole("button", {name:"View sample report"}).click();
+    await page.locator("#tml-report-state").filter({hasText:"Synthetic example"}).waitFor();
+    await page.emulateMedia({media:"print"});
+    await page.evaluate(() => {
+      window.print = () => {
+        const report = document.querySelector("#tml-print-document");
+        window.printedReport = {
+          title: report.querySelector("h1").textContent,
+          text: report.innerText,
+          visible: getComputedStyle(report).display !== "none",
+          chart: !!report.querySelector("svg"),
+          matrixCounts: [...report.querySelectorAll(".tml-matrix .tml-cell strong")].map(cell => cell.textContent),
+          plots: [...report.querySelectorAll("figure:has(svg) figcaption")].map(node => node.textContent),
+          dashboardHidden: getComputedStyle(document.querySelector("#tinyml-section")).getPropertyValue("display") === "none"
+            || [...document.body.children].filter(child => child !== report).every(child => getComputedStyle(child).display === "none")
+        };
+      };
+    });
+    await page.getByRole("button", {name:"Print / Save PDF"}).click();
+    await page.waitForFunction(() => !!window.printedReport);
+    const printed = await page.evaluate(() => window.printedReport);
+    assert.equal(printed.title,"TinyML inference report");
+    assert.match(printed.text,/Synthetic example/);
+    assert.equal(printed.visible && printed.chart && printed.dashboardHidden,true);
+    assert.deepEqual(printed.plots, ["Confidence (%)", "Inference (ms)", "Free heap (bytes)"]);
+    assert.equal(await page.locator(".tml-matrix .tml-cell.match").count(),3);
+    assert.equal(await page.locator(".tml-matrix .tml-cell.miss").count(),1);
+    await page.emulateMedia({media:"screen"});
+    assert.equal(await page.locator("#tml-results > tr").count(),6);
+    assert.equal(await page.locator("#tml-chart svg").count(),1);
+    for (const format of ["json","csv"]) {
+      const [download] = await Promise.all([
+        page.waitForEvent("download"), page.locator(`#tml-export-${format}`).click()
+      ]);
+      assert.equal(download.suggestedFilename(),`tinyml-sample-enose.${format}`);
+      assert.match(fs.readFileSync(await download.path(),"utf8"), /synthetic/i);
+    }
+    assert.equal(secureRequests, requestsBeforeSample);
     assert.equal(await page.locator("#tml-workspace").isVisible(),true);
     assert.equal(await page.locator("#viewer-access-panel").isVisible(),true);
     assert.equal(await page.locator("#viewer-access-connect").isDisabled(),true);
@@ -123,6 +162,17 @@ async function main() {
     assert.equal(await page.evaluate(() => window.injected),undefined);
     await page.locator("#tml-signal").selectOption({label:"Other /nested/signal"});
     assert.equal(await page.locator("#tml-chart svg").count(),1);
+    await page.emulateMedia({media:"print"});
+    await page.evaluate(() => { window.printedReport = null; });
+    await page.getByRole("button",{name:"Print / Save PDF"}).click();
+    await page.waitForFunction(() => !!window.printedReport);
+    const savedPrint = await page.evaluate(() => window.printedReport);
+    for (const section of ["Concentration error", "Confusion matrix", "Per-class metrics", "Embedded performance", "Findings", "Sample results"]) {
+      assert.ok(savedPrint.text.includes(section), `Printed report is missing ${section}`);
+    }
+    assert.deepEqual(savedPrint.matrixCounts, ["1", "1", "0", "0"]);
+    assert.deepEqual(savedPrint.plots, ["Confidence (%)", "Inference (ms)", "Free heap (bytes)", "Other /nested/signal"]);
+    await page.emulateMedia({media:"screen"});
     await page.screenshot({path:path.resolve(__dirname,"../data/tinyml-ui-test.png"),fullPage:true});
     await page.locator("#nav-console").click();
     await page.locator("#console-device:enabled").waitFor();

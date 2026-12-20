@@ -1,0 +1,92 @@
+\section{Bahasa dan teknologi dashboard}
+Di browser, dashboard memakai HTML untuk struktur halaman, CSS untuk tata letak, dan JavaScript untuk interaksi. JavaScript membaca respons JSON dari API dan memakai WebSocket untuk menampilkan log serta menerima pemberitahuan perubahan hasil. Contohnya, ketika operator memilih sebuah run pada Reporting, browser mengambil detail dan hasil dari API, lalu menggambar tabel serta grafik.
+
+Di server, terdapat dua layanan dengan tanggung jawab berbeda. Python dengan Flask dan Pandas memproses CSV. Rust dengan Axum menangani pengelolaan perangkat, build OTA, dan Monitoring. Profil publik dapat memakai gateway Python berbasis aiohttp untuk login, sesi, dan penerusan permintaan ke layanan yang sesuai. Diagram komponen dan use case menampilkan hubungan antara teknologi dan pengalaman pengguna.
+
+\grafik{component}{Diagram komponen browser, layanan platform dan ESP32-S3.}{\component}
+\grafik{usecase}{Diagram use case operator dashboard dan pengguna portal Wi-Fi.}{\usecases}
+
+\section{Komponen dan platform}
+\begin{longtable}{@{}p{.25\linewidth}p{.69\linewidth}@{}}
+\toprule
+Komponen & Fungsi dan implementasi\\\midrule
+\endhead
+Frontend & Berkas \path{web/} menyediakan CSV Workspace, OTA Firmware, Devices, Build History, Reporting, dan Remote Console.\\
+Flask & \path{python/profiler_server.py} menyajikan frontend, menerima unggahan CSV, membuat profil Pandas, dan melayani riwayat serta unduhan.\\
+Axum & \path{ota-server/src/routes/} melayani API firmware, build, perangkat, konsol dan TinyML. Cargo, ESP-IDF dan espflash dijalankan pada host untuk menghasilkan BIN aplikasi.\\
+SQLite / PostgreSQL & SQLite dipakai pada lingkungan lokal. PostgreSQL menjadi pilihan untuk instalasi yang menggunakan server basis data, termasuk Azure Database for PostgreSQL. Tabel menyimpan metadata build, perangkat dan hasil TinyML. ZIP, BIN dan log build disimpan sebagai berkas pada host.\\
+Gateway / broker & Gateway aiohttp mengelola sesi browser dan autentikasi permintaan perangkat pada profil publik. Mosquitto menerima MQTT melalui TLS dan meneruskan publikasi ke Axum.\\
+\bottomrule
+\end{longtable}
+
+Pada profil lokal, Flask melayani port 5000 dan Axum port 7000. Profil pengembangan dapat memakai 5173 dan 18080. Tailscale Serve menyediakan akses privat bagi klien di jaringan Tailscale. Profil tunnel publik memiliki konfigurasi tersendiri. Broker tetap memerlukan alamat dan port MQTT TLS yang dapat dijangkau ESP32-S3. Arsitektur ini menempatkan kompilasi firmware dan penyimpanan pada host, bahkan saat browser mengaksesnya dari jaringan lain.
+
+\section{Komunikasi dengan ESP32-S3}
+\noindent\begin{tabularx}{\linewidth}{@{}p{.23\linewidth}X@{}}
+\toprule
+Jalur & Data yang lewat\\\midrule
+HTTP(S) & Papan mendaftar, mengirim heartbeat, memeriksa versi tujuan, meminta BIN, dan melaporkan progres OTA. Firmware yang mendukung replay memperoleh ID run pada polling HTTP.\\
+MQTT melalui TLS & Logger menerbitkan pesan aplikasi dan firmware TinyML mengirim hasil terstruktur. Broker meneruskan publikasi kepada Axum.\\
+WebSocket & Axum mengalirkan log atau memberi tahu browser saat data run berubah. Browser mengambil kembali detail dan arsip lewat HTTP.\\
+USB serial & Teknisi dapat membaca log boot/lokal atau memasukkan sampel melalui feeder pada firmware yang mendukung mode tersebut.\\
+\bottomrule
+\end{tabularx}
+
+Identitas HTTP perangkat, kredensial penerbit MQTT, dan sesi pengguna dashboard memiliki fungsi masing-masing. Sebagai contoh, status online pada Devices berasal dari heartbeat, sedangkan masuknya log di Remote Console juga membutuhkan koneksi MQTT papan ke broker.
+
+\grafik{comm}{Diagram komunikasi dari permintaan replay sampai hasil diterima dashboard.}{\communication}
+\clearpage
+\pdfpageattr{/Rotate 90}\begin{landscape}
+\subsection{Alur lintas komponen}
+\begin{center}\resizebox{.97\linewidth}{!}{\overviewlanes}\captionof{figure}{Alur platform dengan jalur browser, layanan server dan perangkat.}\label{swim:platform}\end{center}
+\clearpage
+\end{landscape}\pdfpageattr{}
+
+\section{Fitur dashboard}
+\subsection{CSV Workspace dan Build History}
+CSV Profiler menampilkan status unggahan dan pembuatan profil. Operator dapat membaca laporan, memakai fungsi pembersihan atau playground, dan mengunduh data keluaran. Run History menyimpan akses ke pekerjaan CSV sebelumnya. Build History mencatat status kompilasi dan keluaran compiler untuk setiap proyek firmware.
+
+\subsection{OTA Firmware dan Devices}
+Sebelum memakai OTA pertama kali, teknisi memasang firmware dasar dan tata letak partisi melalui USB. Di dashboard, operator mengunggah ZIP, memilih target ESP32-S3 dan memasukkan versi. Cargo membuat ELF, kemudian espflash membentuk BIN aplikasi. Axum menyimpan metadata dan SHA-256. Menu Devices menampilkan versi berjalan, target, waktu kontak terakhir, serta progres.
+
+Saat operator memilih Deploy, Axum mencatat firmware tujuan. Papan mengambil informasi tersebut pada polling berikutnya, mengunduh BIN dari server, menulis slot inaktif, lalu memeriksa ukuran dan SHA-256. Versi baru dikonfirmasi lewat heartbeat setelah reboot. Rollback bergantung pada konfigurasi bootloader dan perlu dibuktikan melalui pengujian gagal boot.
+\grafik{deploy}{Deployment OTA dari host platform hingga slot aplikasi ESP32-S3.}{\deployment}
+\grafik{ss-build}{OTA Firmware dengan pemilihan arsip, target dan versi. Sumber \texttt{assets/ota-upload-ui-test.png}.}{\includegraphics[width=.97\linewidth]{assets/ota-upload-ui-test.png}}
+
+\subsection{Remote Console dan Reporting}
+Remote Console memilih satu perangkat dan menampilkan log yang diterima dari broker dengan filter, pencarian, dan unduhan. Riwayat pendek konsol berada di memori. Reporting menyimpan run dan hasil sampel ke SQL, sehingga operator dapat kembali ke run sebelumnya, meninjau matriks kebingungan, melihat grafik, mengunduh CSV/JSON, dan mencetak PDF. Operator juga dapat meminta replay dari halaman Reporting jika perangkat memakai firmware yang mendukungnya.
+\grafik{ss-report}{Reporting dengan data fixture UI. Sumber \texttt{assets/tinyml-ui-test.png}.}{\includegraphics[width=.97\linewidth,height=.61\textheight,keepaspectratio]{assets/tinyml-ui-test.png}}
+
+\subsection{Bukti dari satu run tersimpan}
+Satu replay yang tersimpan mencakup \RunSamples{} sampel dengan kecocokan label \RunAccuracy\%, confidence rata-rata \RunConfidence\%, waktu inferensi \RunMean{} ms dengan simpangan baku \RunSD{} ms, dan free heap \MinHeap{}--\MaxHeap{} byte. Waktu inferensi berasal dari kolom \path{inference_us}. Matriks dan grafik berikut diturunkan dari SQLite. Kecocokan label memberi gambaran perilaku replay. Penilaian regresi gas memakai galat terhadap setpoint dalam ppm.
+\begin{table}[htbp]\centering
+\begin{tabular}{lrrrr}\toprule
+Aktual / Prediksi & CO & Clean & Ethylene+Mix & Methane\\\midrule
+\MatrixRows\bottomrule
+\end{tabular}
+\caption{Matriks label dari replay tersimpan. Ekstraksi melalui \texttt{ekspor.py}.}
+\end{table}
+\grafik{plot}{Confidence, inferensi, free heap, dan galat gas utama selama replay. Sumber \texttt{dat/replay.dat}. Skrip \texttt{grafik.gp}.}{\includegraphics[width=.96\linewidth]{gbr/replay.pdf}}
+
+\clearpage
+\section{Integrasi dengan Kelas 5A}
+Kelas 5A bertanggung jawab pada data D3, persiapan sampel, model, dan inferensi Rust di ESP32-S3. Kelas 5C menyediakan API, penyimpanan, dasbor, dan mekanisme distribusi firmware. Kedua sisi bertemu pada identitas perangkat, format hasil, dan status OTA. Naskah Embedded Rust yang disediakan menjadi acuan pemisahan antara uji replay dan klaim generalisasi model \cite{kopi}.
+
+\noindent\begin{tabularx}{\linewidth}{@{}p{.25\linewidth}XX@{}}
+\toprule
+Titik temu & Kelas 5A & Kelas 5C\\\midrule
+Identitas perangkat & Firmware mengirim ID, versi dan heartbeat. & Gateway memeriksa kredensial, Axum menampilkan perangkat dan versi.\\
+Hasil inferensi & Firmware mengirim ID run, sampel, prediksi, waktu dan metrik perangkat lewat MQTT. & Ingest memvalidasi pesan, menangani duplikasi dan menyimpan hasil untuk Reporting.\\
+Pembaruan & Firmware memeriksa target, memverifikasi BIN, dan melaporkan hasil boot. & Operator memilih target, server menyiapkan metadata versi dan URL unduhan.\\
+Pengujian & Gunakan data replay dengan input yang dapat ditelusuri. & Periksa run, ekspor CSV/JSON, dan telusuri progres ke versi sesudah reboot.\\
+\bottomrule
+\end{tabularx}
+
+Panduan mendeskripsikan distribusi paket OTA melalui potongan MQTT. Proyek saat ini memakai polling dan unduhan BIN melalui HTTP(S), serta namespace TinyML \path{tinyml/v1/}. Perbedaan ini perlu disepakati bila firmware Kelas 5A menggunakan kontrak Lampiran A dan B secara langsung. Untuk mengecek integrasi, daftarkan papan, cocokkan ID, jalankan satu replay, bandingkan sampel pada SQL dan ekspor dashboard, lalu uji deploy sambil mencatat versi awal dan akhir.
+
+\clearpage
+\pdfpageattr{/Rotate 90}\begin{landscape}
+\subsection{Alur firmware sebagai acuan integrasi}
+\begin{center}\resizebox{.97\linewidth}{!}{\firmwarelanes}\captionof{figure}{Firmware ESP32-S3. Setelah mendapat IP, jalur runtime OTA dan aplikasi berjalan berdampingan.}\label{swim:firmware}\end{center}
+\clearpage
+\end{landscape}\pdfpageattr{}

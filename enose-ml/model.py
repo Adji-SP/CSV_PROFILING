@@ -37,7 +37,7 @@ def restore(path, expected_experiment=None):
 @torch.inference_mode()
 def predict(model, checkpoint, windows):
     x = torch.as_tensor(np.asarray(windows), dtype=torch.float32)
-    if x.ndim != 3 or x.shape[1:] != (63,16) or not torch.isfinite(x).all():
+    if x.ndim != 3 or not len(x) or x.shape[1:] != (63,16) or not torch.isfinite(x).all():
         raise ValueError("Expected finite windows with shape [N, 63, 16]")
     prediction = torch.cat([model((b-checkpoint["median"])/checkpoint["iqr"]) for b in x.split(256)])
     return (prediction[:, :2]*checkpoint["ppm_scale"]).clamp_min(0).numpy(), (prediction[:, 2:] > 0).numpy()

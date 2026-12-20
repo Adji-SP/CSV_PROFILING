@@ -482,6 +482,7 @@
           <div class="tml-heading tml-runs-head">
             <div><span class="tml-eyebrow">History</span><h2>Inference runs</h2>
               <button id="tml-replay" class="btn-sm" type="button" disabled>Run on ESP32</button>
+              <button id="tml-sample-report" class="btn-sm" type="button">View sample report</button>
               <small id="tml-replay-state" role="status">Select a device with E-nose replay firmware.</small></div>
             <form id="tml-run-filter" class="tml-toolbar"><label>Device filter<select id="tml-device" class="pg-input" disabled><option value="">All devices</option></select></label><label>Status<select id="tml-run-status" class="pg-input" disabled><option value="">All states</option><option>created</option><option>running</option><option>completing</option><option>completed</option><option>failed</option><option>cancelled</option><option>timed_out</option></select></label><button class="btn-sm" disabled><span aria-hidden="true">&#8635;</span> Refresh</button></form>
           </div>
@@ -495,7 +496,7 @@
           <div class="tml-pagination hidden" id="tml-runs-pagination"><button class="btn-sm" id="tml-runs-prev">Previous</button><span id="tml-runs-page">Page 1</span><button class="btn-sm" id="tml-runs-next">Next</button></div>
         </div>
         <div id="tml-detail" class="hidden">
-          <div class="tml-heading"><div><h2 id="tml-run-name">Run</h2><p id="tml-run-meta"></p></div><div class="tml-toolbar"><button class="btn-sm" id="tml-metrics-refresh">Refresh metrics</button><button class="btn-sm" id="tml-export-json">Report JSON</button><button class="btn-sm" id="tml-export-csv">Results CSV</button></div></div>
+          <div class="tml-heading"><div><h2 id="tml-run-name">Run</h2><p id="tml-run-meta"></p></div><div class="tml-toolbar"><button class="btn-sm" id="tml-print" type="button">Print / Save PDF</button><button class="btn-sm" id="tml-metrics-refresh">Refresh metrics</button><button class="btn-sm" id="tml-export-json">Report JSON</button><button class="btn-sm" id="tml-export-csv">Results CSV</button></div></div>
           <div id="tml-live-stats" class="tml-stats"></div>
           <div class="card tml-panel"><div class="tml-heading"><h3>Live signals</h3><label>Plot <select id="tml-signal" class="pg-input"></select></label></div><p class="field-help">Latest 200 received results. Missing measurements are omitted.</p><div id="tml-chart" class="tml-chart" role="img" aria-label="Selected measurement over received samples"></div></div>
           <div class="card tml-panel"><h3>Results</h3>
@@ -565,6 +566,7 @@
   <script src="ota.js"></script>
   <script src="viewer-access.js"></script>
   <script src="console.js"></script>
+  <script src="tinyml-sample.js"></script>
   <script src="tinyml.js"></script>
 </body>
 </html>

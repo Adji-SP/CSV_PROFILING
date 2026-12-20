@@ -1,0 +1,123 @@
+\appendix
+\section{Diagram alur dan diagram sekuens per fitur}
+Diagram berikut dibaca dari atas ke bawah. Panah pada diagram sekuens menunjukkan pengirim dan penerima pesan. Jalur yang melewati gateway disederhanakan pada sebagian gambar sehingga tanggung jawab setiap backend lebih mudah diikuti.
+
+\clearpage
+\subsection{Autentikasi dan sesi}
+\grafik{flow:auth}{Diagram alur Autentikasi dan sesi.}{\Flow{Buka dashboard}{Validasi sesi pengguna}{Sesi aktif?}{Teruskan ke Flask atau Axum}{Tampilkan login}}
+\grafik{seq:auth}{Diagram sekuens Autentikasi dan sesi.}{\begin{seq}{Browser}{Gateway}{Upstream}{ESP32-S3}{API OTA}
+\msg{0}{1}{POST /auth/login}
+\msg{1}{0}{Cookie sesi aman}
+\msg{0}{1}{GET halaman dengan cookie}
+\msg{1}{2}{Proxy permintaan browser}
+\msg{3}{1}{Token perangkat untuk OTA}
+\msg{1}{4}{Teruskan jika identitas sah}
+\msg{0}{1}{Logout atau cabut sesi}
+\end{seq}}
+
+\clearpage
+\subsection{CSV Profiler dan Run History}
+\grafik{flow:csv}{Diagram alur CSV Profiler dan Run History.}{\Flow{Unggah CSV}{Validasi dan jadwalkan pekerjaan}{Profil berhasil?}{Tampilkan laporan, opsi clean dan ekspor}{Tampilkan kesalahan pekerjaan}}
+\grafik{seq:csv}{Diagram sekuens CSV Profiler dan Run History.}{\begin{seq}{Browser}{Flask}{Pandas}{Berkas kerja}{Riwayat}
+\msg{0}{1}{POST /upload}
+\msg{1}{2}{Baca CSV dan hitung profil}
+\msg{2}{3}{Tulis laporan dan data kerja}
+\msg{0}{1}{Polling /progress}
+\msg{1}{0}{Status lalu HTML report}
+\msg{0}{1}{Clean atau playground}
+\msg{1}{4}{Simpan / baca metadata sesi}
+\msg{1}{0}{Riwayat / hasil unduhan}
+\end{seq}}
+
+\clearpage
+\subsection{OTA Firmware dan Build History}
+\grafik{flow:build}{Diagram alur OTA Firmware dan Build History.}{\Flow{Unggah ZIP, target, versi}{Validasi ZIP dan antrekan build}{Kompilasi sukses?}{Buat BIN, hitung SHA-256, simpan metadata}{Catat status Failed dan log compiler}}
+\grafik{seq:build}{Diagram sekuens OTA Firmware dan Build History.}{\begin{seq}{Browser}{Axum}{Cargo + ESP-IDF}{espflash}{SQL dan disk}
+\msg{0}{1}{POST proyek lalu mulai build}
+\msg{1}{4}{Simpan antrean dan log}
+\msg{1}{2}{Build release ESP32-S3}
+\msg{0}{1}{Polling status + log}
+\msg{2}{3}{ELF aplikasi sebagai masukan}
+\msg{3}{1}{Image aplikasi BIN}
+\msg{1}{4}{SHA-256 dan metadata firmware}
+\msg{1}{0}{Status Success atau Failed}
+\end{seq}}
+
+\clearpage
+\subsection{Devices dan pemeriksaan perangkat}
+\grafik{flow:device}{Diagram alur Devices dan pemeriksaan perangkat.}{\Flow{Papan mendapat IP}{Registrasi dan heartbeat berkala}{Heartbeat masih baru?}{Tampilkan perangkat online dan versi}{Tampilkan perangkat offline}}
+\grafik{seq:device}{Diagram sekuens Devices dan pemeriksaan perangkat.}{\begin{seq}{ESP32-S3}{Gateway}{Axum}{SQL}{Browser}
+\msg{0}{1}{POST register / heartbeat}
+\msg{1}{2}{Identitas perangkat diterima}
+\msg{2}{3}{Perbarui versi dan last seen}
+\msg{0}{2}{GET update melalui jalur API}
+\msg{4}{2}{GET daftar devices}
+\msg{2}{3}{Baca perangkat dan status}
+\msg{2}{4}{Online/offline dan progres}
+\end{seq}}
+
+\clearpage
+\subsection{Deploy OTA dan konfirmasi boot}
+\grafik{flow:ota}{Diagram alur Deploy OTA dan konfirmasi boot.}{\Flow{Pilih BIN dan perangkat}{Papan polling, unduh ke slot inaktif}{Image valid?}{Aktifkan slot dan reboot, konfirmasi versi}{Laporkan gagal, pertahankan slot aktif}}
+\grafik{seq:ota}{Diagram sekuens Deploy OTA dan konfirmasi boot.}{\begin{seq}{Browser}{Axum}{SQL / BIN}{ESP32-S3}{Bootloader}
+\msg{0}{1}{POST deploy}
+\msg{1}{2}{Simpan firmware tujuan}
+\msg{3}{1}{GET update}
+\msg{1}{3}{URL, versi, ukuran dan hash}
+\msg{3}{2}{Unduh BIN melalui API firmware}
+\msg{3}{1}{Kirim progres OTA}
+\msg{3}{4}{Pilih slot baru dan reboot}
+\msg{3}{1}{Heartbeat versi baru}
+\msg{1}{0}{Dashboard memuat hasil}
+\end{seq}}
+
+\clearpage
+\subsection{Remote Console dan logger}
+\grafik{flow:console}{Diagram alur Remote Console dan logger.}{\Flow{Aplikasi menulis log}{Logger lokal dan antrean remote}{MQTT tersambung?}{Kirim log dan teruskan via WebSocket}{Gunakan serial lokal, tunggu MQTT}}
+\grafik{seq:console}{Diagram sekuens Remote Console dan logger.}{\begin{seq}{ESP32-S3}{Broker MQTT}{Axum}{Browser}{USB serial}
+\msg{0}{4}{Log melalui USB lokal}
+\msg{0}{1}{Publikasi log aplikasi}
+\msg{1}{2}{Langganan topik perangkat}
+\msg{3}{2}{Buka WS dan pilih perangkat}
+\msg{2}{3}{Riwayat singkat dalam RAM}
+\msg{2}{3}{Stream log baru berkala}
+\end{seq}}
+
+\clearpage
+\subsection{Reporting TinyML dan arsip SQL}
+\grafik{flow:report}{Diagram alur Reporting TinyML dan arsip SQL.}{\Flow{Pilih perangkat di Reporting}{Periksa akses dan koneksi broker}{Perangkat mendukung replay?}{Jalankan inferensi, simpan hasil dan laporan}{Gunakan feeder atau periksa firmware}}
+\grafik{seq:report}{Diagram sekuens Reporting TinyML dan arsip SQL.}{\begin{seq}{Browser}{Axum}{ESP32-S3}{Broker MQTT}{SQL}
+\msg{0}{1}{POST permintaan replay}
+\msg{2}{1}{Polling HTTP dengan kapabilitas}
+\msg{1}{2}{Kirim ID eksperimen}
+\msg{2}{3}{Run start, hasil dan complete}
+\msg{3}{1}{Teruskan pesan TinyML}
+\msg{1}{4}{Validasi, deduplikasi, simpan}
+\msg{1}{0}{WS memberi kabar perubahan}
+\msg{0}{1}{GET report, JSON atau CSV}
+\end{seq}}
+
+\clearpage
+\subsection{Wi-Fi Manager dan penyimpanan NVS}
+\grafik{flow:wifi}{Diagram alur Wi-Fi Manager dan penyimpanan NVS.}{\Flow{Boot atau koneksi terputus}{Baca NVS dan coba mode station}{Berhasil mendapat IP?}{Jalankan HTTP, MQTT dan aplikasi}{Buka hotspot dan portal pemulihan}}
+\grafik{seq:wifi}{Diagram sekuens Wi-Fi Manager dan penyimpanan NVS.}{\begin{seq}{Ponsel}{Portal ESP32}{Wi-Fi Manager}{Router}{NVS}
+\msg{2}{4}{Baca profil jaringan}
+\msg{2}{3}{Coba koneksi station}
+\msg{0}{1}{Hubungkan hotspot, isi SSID}
+\msg{1}{2}{Validasi dan uji konfigurasi}
+\msg{2}{3}{Asosiasi dan DHCP}
+\msg{2}{4}{Simpan profil yang berhasil}
+\msg{1}{0}{Tampilkan status koneksi}
+\end{seq}}
+
+\clearpage
+\subsection{Firmware custom ESP32-S3}
+\grafik{flow:firmware}{Diagram alur Firmware custom ESP32-S3.}{\Flow{Boot dan jalankan runtime Rust}{Inisialisasi NVS, logger dan aplikasi}{Jaringan tersedia?}{HTTP OTA, MQTT TLS dan inferensi}{Pulihkan Wi-Fi lewat portal, log lokal}}
+\grafik{seq:firmware}{Diagram sekuens Firmware custom ESP32-S3.}{\begin{seq}{Boot}{Wi-Fi Manager}{Runtime OTA}{Aplikasi Rust}{Logger MQTT}
+\msg{0}{1}{Ambil periferal dan NVS}
+\msg{0}{3}{Inisialisasi aplikasi dari paket}
+\msg{1}{2}{Status Wi-Fi dan IP}
+\msg{1}{4}{Koneksi tersedia untuk TLS}
+\msg{3}{4}{Log aplikasi dan hasil TinyML}
+\msg{2}{0}{Reboot bila image valid}
+\end{seq}}

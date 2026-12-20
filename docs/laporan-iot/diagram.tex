@@ -1,0 +1,88 @@
+\definecolor{navy}{HTML}{20252B}
+\definecolor{pale}{HTML}{F4F5F6}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\tikzset{box/.style={draw=navy,fill=pale,rounded corners=1.5pt,align=center,
+  minimum height=9mm,text width=27mm,font=\sffamily\small},edge/.style={-{Latex[length=2mm]},thick,draw=navy},
+  tag/.style={font=\sffamily\scriptsize,align=center,fill=white,inner sep=1.5pt}}
+\newcommand{\grafik}[3]{\begin{figure}[htbp]\centering #3\caption{#2}\label{#1}\end{figure}}
+\newcommand{\Flow}[5]{%
+\begin{tikzpicture}[node distance=4mm and 7mm]
+\node[box,ellipse] (a) {#1};
+\node[box,below=of a] (b) {#2};
+\node[box,diamond,aspect=2.4,inner sep=0pt,text width=30mm,below=of b] (c) {#3};
+\node[box,text width=42mm,below=of c] (d) {#4};
+\node[box,text width=35mm,right=of c] (e) {#5};
+\draw[edge] (a)--(b);\draw[edge] (b)--(c);
+\draw[edge] (c)--node[tag,right]{Ya}(d);
+\draw[edge] (c)--node[tag,above]{Tidak}(e);
+\end{tikzpicture}}
+\newcounter{seqrow}
+\newenvironment{seq}[5]{%
+\begin{tikzpicture}[x=3.1cm,y=7.8mm]
+\setcounter{seqrow}{0}
+\foreach \column/\actor in {0/#1,1/#2,2/#3,3/#4,4/#5}{
+\node[box,text width=25mm] at (\column,0) {\actor};
+}}{%
+\foreach \column in {0,...,4}{
+\draw[densely dashed,gray] (\column,-.52)--(\column,{-\value{seqrow}-.42});}
+\end{tikzpicture}}
+\newcommand{\msg}[3]{\stepcounter{seqrow}
+\draw[edge] (#1,-\value{seqrow})--node[tag,above]{#3}(#2,-\value{seqrow});}
+\newcommand{\component}{%
+\begin{tikzpicture}[node distance=9mm and 15mm]
+\node[box,text width=52mm] (ui) {Dashboard HTML/JS\\CSV, Firmware, Devices, Build History, Monitoring};
+\node[box,text width=39mm,below=of ui] (gate) {Gateway aiohttp\\Sesi, akses perangkat, proxy};
+\node[box,left=of gate,yshift=-22mm] (py) {Flask\\Pandas, profiling, CSV Runs};
+\node[box,below=21mm of gate] (rust) {Axum\\Build, OTA, registri, laporan};
+\node[box,right=of gate,yshift=-22mm] (mqtt) {Broker\\MQTT TLS};
+\node[box,below=of py] (store) {Berkas\\CSV, ZIP, BIN, log build};
+\node[box,below=of rust] (db) {SQLite atau\\PostgreSQL};
+\node[box,below=of mqtt] (esp) {ESP32-S3\\Wi-Fi, HTTP, logger, TinyML};
+\node[box,below=of esp] (serial) {USB serial\\Monitor / feeder};
+\draw[edge] (ui)--node[tag,right]{HTTPS, WS}(gate);
+\draw[edge] (gate)--(py);\draw[edge] (gate)--(rust);
+\draw[edge] (py)--(store);\draw[edge] (rust)--(store);
+\draw[edge] (rust)--(db);\draw[edge] (mqtt)--(rust);
+\draw[edge] (esp)--(mqtt);\draw[edge] (serial)--(esp);
+\draw[edge] (esp.east) -- ++(10mm,0) |- node[tag,pos=.9,above]{HTTPS OTA}(gate.east);
+\end{tikzpicture}}
+\newcommand{\usecases}{%
+\begin{tikzpicture}[node distance=5mm and 11mm,box/.append style={text width=35mm}]
+\node[box] (user) {Operator / pemantau};
+\node[box,right=of user] (login) {Masuk dan kelola sesi};
+\node[box,above=of login] (csv) {Unggah dan profilkan CSV};
+\node[box,below=of login] (live) {Lihat log dan laporan};
+\node[box,right=of login] (build) {Unggah ZIP dan build};
+\node[box,above=of build] (deploy) {Lihat perangkat dan deploy};
+\node[box,below=of build] (replay) {Jalankan replay, unduh laporan};
+\node[box,below=12mm of user] (board) {Pemilik ESP32};
+\node[box,right=of board] (wifi) {Sambung hotspot dan atur Wi-Fi};
+\foreach \n in {csv,login,live}{\draw[edge] (user)--(\n);}
+\foreach \n in {deploy,build,replay}{\draw[edge] (login)--(\n);}
+\draw[edge] (board)--(wifi);
+\end{tikzpicture}}
+\newcommand{\deployment}{%
+\begin{tikzpicture}[node distance=11mm and 4mm]
+\node[box,text width=45mm] (wan) {Internet atau LAN\\Browser dan endpoint publik HTTPS};
+\node[box,text width=45mm,below=of wan] (host) {Laptop / host platform\\Gateway dan Flask + Axum\\Cargo, ESP-IDF, espflash};
+\node[box,text width=38mm,left=of host,yshift=-23mm] (fs) {Volume host\\ZIP, BIN, log dan SQLite\\atau PostgreSQL eksternal};
+\node[box,text width=38mm,right=of host,yshift=-23mm] (target) {Papan ESP32-S3\\NVS, otadata, ota\_0, ota\_1};
+\node[box,text width=42mm,below=16mm of host] (broker) {Broker Mosquitto\\TLS pada alamat terjangkau};
+\draw[edge] (wan)--node[tag,right]{Proxy / tunnel}(host);
+\draw[edge] (host)--(fs);\draw[edge] (target)--node[tag,above,sloped]{Polling dan unduh BIN}(host);
+\draw[edge] (target)--(broker);\draw[edge] (broker)--(host);
+\end{tikzpicture}}
+\newcommand{\communication}{%
+\begin{tikzpicture}[node distance=19mm and 12mm]
+\node[box] (ui) {Browser};
+\node[box,right=of ui] (api) {Gateway + Axum};
+\node[box,right=of api] (sql) {SQL};
+\node[box,below=of api] (esp) {ESP32-S3};
+\node[box,below=of sql] (mqtt) {Broker};
+\draw[edge] (ui) to[bend left=24] node[tag,above]{1. Minta replay} (api);
+\draw[edge] (api) to[bend left=25] node[tag,below]{5. Riwayat / WS} (ui);
+\draw[edge] (esp) to[bend left=23] node[tag,left]{2. Poll HTTP} (api);
+\draw[edge] (esp)--node[tag,below]{3. Hasil MQTT}(mqtt);
+\draw[edge] (mqtt) to[bend right=12] node[tag,below,sloped]{4.1 Teruskan} (api);
+\draw[edge] (api)--node[tag,above]{4.2 Simpan}(sql);
+\end{tikzpicture}}

@@ -1,0 +1,121 @@
+\usetikzlibrary{calc}
+\tikzset{
+lane/.style={draw=black!48,densely dashed,fill=white},
+lanehead/.style={font=\sffamily\bfseries\small,align=center,fill=white,inner sep=4pt},
+processbox/.style={box,text width=34mm,minimum height=10mm,inner sep=2.5pt},
+terminal/.style={processbox,ellipse,text width=28mm},
+decision/.style={processbox,diamond,aspect=2.05,text width=24mm,inner sep=0pt},
+input/.style={processbox,trapezium,trapezium left angle=72,trapezium right angle=108,trapezium stretches body},
+store/.style={processbox,cylinder,shape border rotate=90,aspect=.22,text width=31mm},
+link/.style={circle,draw=black,fill=white,font=\sffamily\bfseries\scriptsize,inner sep=2pt,minimum size=6.5mm}}
+\newcommand{\lane}[4]{
+  \path[lane] (#1,0) rectangle (#2,-12.7);
+  \node[lanehead] at ({(#1+#2)/2},0) {#3};
+  \node[font=\sffamily\scriptsize,text=black!70,align=center] at ({(#1+#2)/2},-.52) {#4};
+}
+\newcommand{\overviewlanes}{
+\begin{tikzpicture}[x=1cm,y=1cm]
+\lane{0}{7.48}{01\quad Antarmuka dashboard}{Browser dan operator}
+\lane{7.68}{15.16}{02\quad Layanan platform}{Gateway, Flask, Axum, berkas dan SQL}
+\lane{15.36}{22.84}{03\quad Perangkat dan telemetri}{ESP32-S3, Wi-Fi, MQTT dan USB}
+\node[terminal] (start) at (2.5,-1.45) {Buka dashboard};
+\node[decision] (auth) at (2.5,-3) {Sesi aktif?};
+\node[input,text width=19mm] (login) at (5.93,-3) {Isi login};
+\node[processbox] (nav) at (2.5,-4.55) {Pilih fitur dashboard};
+\node[input] (csv) at (2.5,-6) {Unggah CSV};
+\node[input] (build) at (2.5,-7.35) {Unggah ZIP, pilih versi};
+\node[input] (deploy) at (2.5,-8.7) {Pilih perangkat dan deploy};
+\node[input] (monitor) at (2.5,-10.05) {Buka Console atau Reporting};
+\node[terminal] (show) at (2.5,-11.65) {Lihat hasil};
+\node[processbox] (gateway) at (11.42,-1.45) {Gateway\\periksa sesi dan token perangkat};
+\node[processbox,text width=30mm] (proxy) at (11.42,-3) {Sahkan akun dan buat sesi};
+\node[link] (a) at (13.9,-4.55) {A};
+\node[processbox] (flask) at (10.1,-6) {Flask dan Pandas\\proses profil dan CSV Runs};
+\node[processbox] (axum) at (10.1,-7.35) {Axum: validasi ZIP, Cargo, espflash dan log};
+\node[processbox] (ota) at (10.1,-8.7) {Axum: registri, heartbeat dan target OTA};
+\node[processbox] (report) at (10.1,-10.05) {Axum: ingest, filter, laporan dan WebSocket};
+\node[store,text width=23mm] (files) at (13.52,-7.35) {ZIP, ELF dan BIN};
+\node[store,text width=24mm] (sql) at (13.52,-10.7) {SQLite / PostgreSQL};
+\node[link] (back) at (10.1,-11.65) {B};
+\node[terminal] (boot) at (18.05,-1.45) {Boot ESP32-S3};
+\node[processbox] (wifi) at (18.05,-3) {Wi-Fi Manager\\NVS atau portal setup};
+\node[processbox] (http) at (18.05,-4.55) {HTTP OTA\\register dan polling};
+\node[processbox] (apply) at (18.05,-7.35) {Unduh BIN, verifikasi dan pasang};
+\node[processbox] (app) at (18.05,-8.95) {Aplikasi Rust\\inferensi TinyML dan log};
+\node[processbox,text width=25mm] (usb) at (21.3,-8.95) {USB serial\\feeder / monitor};
+\node[processbox] (mqtt) at (18.05,-10.65) {Mosquitto\\MQTT melalui TLS};
+\draw[edge] (start)--(auth);
+\draw[edge] (auth)--node[tag,right]{Ya}(nav);
+\draw[edge] (auth)--node[tag,above]{Tidak}(login);
+\draw[edge] (login)--(proxy);
+\draw[edge] (proxy)--(gateway);
+\draw[edge] (gateway.west)--(7.95,-1.45)--(7.95,-2.22)--(3.55,-2.22)--node[tag,right]{sesi}(auth.north east);
+\foreach \n in {csv,build,deploy,monitor}{
+  \draw[edge] (nav.west)--(.40,-4.55) |- (\n.west);}
+\draw[edge] (csv)--(flask);
+\draw[edge] (build)--(axum);
+\draw[edge] (deploy)--(ota);
+\draw[edge] (monitor)--(report);
+\draw[edge] (axum)--(files);
+\draw[edge] (ota.east)--(12,-8.7)-|(sql.north);
+\draw[edge] (report.east)--(12.26,-10.05)|-(sql.west);
+\draw[edge] (report)--(back);
+\draw[edge] (back)--node[tag,above]{hasil API / WS}(show);
+\draw[edge] (boot)--(wifi);
+\draw[edge] (wifi)--(http);
+\draw[edge] (http)--node[tag,above]{HTTPS}(a);
+\draw[edge] (a.west)--(8,-4.55)|-(ota.north west);
+\draw[edge] (http)--node[tag,right]{ada update}(apply);
+\draw[edge] (files)--node[tag,above]{BIN via API}(apply);
+\draw[edge] (apply)--(app);
+\draw[edge] (usb)--(app);
+\draw[edge] (app)--node[tag,right]{log dan hasil}(mqtt);
+\draw[edge] (mqtt.west)--(15.72,-10.65)--(15.72,-11.55)--(11.95,-11.55)|-(report.south east);
+\end{tikzpicture}}
+\newcommand{\firmwarelanes}{
+\begin{tikzpicture}[x=1cm,y=1cm]
+\lane{0}{7.48}{01\quad Boot dan Wi-Fi}{ESP-IDF, NVS dan hotspot pemulihan}
+\lane{7.68}{15.16}{02\quad Runtime OTA}{HTTP(S), image aplikasi dan bootloader}
+\lane{15.36}{22.84}{03\quad Aplikasi dan observabilitas}{Inferensi TinyML, USB serial dan MQTT TLS}
+\node[terminal] (boot) at (2.5,-1.5) {Reset / boot};
+\node[processbox] (init) at (2.5,-3) {Inisialisasi NVS, Wi-Fi dan logger};
+\node[decision] (wifi) at (2.5,-4.7) {Station\\punya IP?};
+\node[processbox,text width=25mm] (ap) at (5.75,-4.7) {Buka hotspot dan portal};
+\node[input,text width=25mm] (form) at (5.75,-6.2) {Terima SSID dan kata sandi};
+\node[store] (nvs) at (2.5,-6.55) {Simpan profil\\ke NVS};
+\node[link] (a) at (2.5,-8.1) {A};
+\node[link] (ain) at (11.42,-1.5) {A};
+\node[processbox] (poll) at (11.42,-3) {Register, heartbeat dan cek update};
+\node[decision] (offer) at (11.42,-4.7) {Ada BIN\\baru?};
+
+\node[processbox] (download) at (11.42,-6.25) {Unduh dan tulis slot inaktif};
+\node[decision] (valid) at (11.42,-7.95) {Ukuran dan hash valid?};
+\node[processbox,text width=18mm] (fail) at (14,-8.75) {Lapor gagal};
+\node[processbox] (switch) at (11.42,-9.5) {Aktifkan slot dan reboot};
+\node[processbox] (confirm) at (11.42,-11.25) {Init aplikasi, heartbeat dan konfirmasi slot};
+\node[link] (bin) at (18.25,-1.5) {A};
+\node[processbox] (inputs) at (18.25,-3) {Jalankan fungsi aplikasi Rust};
+\node[input] (feed) at (18.25,-4.7) {Replay tersimpan atau input serial};
+\node[processbox] (infer) at (18.25,-6.25) {Inferensi di papan};
+\node[processbox,text width=25mm] (serial) at (21.5,-6.25) {Log lokal lewat USB};
+\node[decision] (online) at (18.25,-7.95) {MQTT TLS\\aktif?};
+\node[processbox,text width=24mm] (retry) at (21.45,-7.95) {Coba koneksi ulang};
+\node[processbox] (pub) at (18.25,-9.5) {Publikasikan log dan hasil};
+\node[terminal] (next) at (18.25,-11.25) {Ulangi siklus};
+\draw[edge] (boot)--(init);\draw[edge] (init)--(wifi);
+\draw[edge] (wifi)--node[tag,above,pos=.3,yshift=2pt]{Tidak}(ap);
+\draw[edge] (ap)--(form);
+\draw[edge] (form.east)--(7.05,-6.2)|-node[tag,pos=.25,right]{uji ulang}(init.east);
+\draw[edge] (wifi)--node[tag,right]{Ya}(nvs);\draw[edge] (nvs)--(a);
+\draw[edge] (ain)--(poll);\draw[edge] (poll)--(offer);
+\draw[edge] (offer.east)--node[tag,above]{Tidak}(13.8,-4.7)|-(poll.east);
+\draw[edge] (offer)--node[tag,right]{Ya}(download);\draw[edge] (download)--(valid);
+\draw[edge] (valid.east)-|node[tag,pos=.27,above]{Tidak}(fail.north);
+\draw[edge] (fail.south)--(14,-10.25)--(14.85,-10.25)|-(poll.east);
+\draw[edge] (valid)--node[tag,right]{Ya}(switch);\draw[edge] (switch)--(confirm);
+\draw[edge] (bin)--(inputs);\draw[edge] (inputs)--(feed);\draw[edge] (feed)--(infer);
+\draw[edge] (infer)--(serial);\draw[edge] (infer)--(online);
+\draw[edge] (online)--node[tag,above,pos=.25,yshift=2pt]{Tidak}(retry);
+\draw[edge] (online)--node[tag,right]{Ya}(pub);\draw[edge] (pub)--(next);
+\draw[edge] (retry.south)|-(next.east);
+\end{tikzpicture}}

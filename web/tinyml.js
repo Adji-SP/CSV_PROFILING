@@ -47,6 +47,9 @@
     action.textContent=connected ? "Refresh runs" : "Enter viewer token";
   }
   async function request(path, raw = false) {
+    if (path.startsWith(`/runs/${window.tinymlSample.id}`) && selected === window.tinymlSample.id) {
+      return window.tinymlSample.request(path);
+    }
     if (!token) throw new Error("Enter the viewer token first.");
     const session = generation;
     const response = await fetch(`${OTA_API_BASE}/api/tinyml${path}`, {credentials: "include", headers: {Authorization: `Bearer ${token}`}});
@@ -97,6 +100,11 @@
     pagination("results",resultPage,data.total,50);
   }
   const signals = new Map();
+  const printSignals = new Map([
+    ["Confidence (%)", row => numeric(row.confidence) ? row.confidence * 100 : null],
+    ["Inference (ms)", row => numeric(row.inference_us) ? row.inference_us / 1000 : null],
+    ["Free heap (bytes)", row => row.free_heap_bytes]
+  ]);
   function numericFields(value,prefix="",out=new Map(),depth=0) {
     if (numeric(value)) out.set(prefix,value);
     else if (value && typeof value === "object" && depth < 8) for (const [key,v] of Object.entries(value)) numericFields(v,`${prefix}/${key.replace(/~/g,"~0").replace(/\//g,"~1")}`,out,depth+1);
@@ -114,14 +122,17 @@
     el("signal").innerHTML = [...signals.keys()].map(key => `<option>${esc(key)}</option>`).join("");
     if (signals.has(previous)) el("signal").value = previous; drawChart();
   }
-  function drawChart() {
-    const get = signals.get(el("signal").value);
-    const points = get ? chartRows.map((r,i) => ({x:i,y:get(r)})).filter(p => numeric(p.y)) : [];
-    if (!points.length) {el("chart").textContent = "No numeric measurements yet.";return;}
+  function chartMarkup(rows, label, get) {
+    const points = get ? rows.map((r,i) => ({x:i,y:get(r)})).filter(p => numeric(p.y)) : [];
+    if (!points.length) return "";
     const min = Math.min(...points.map(p => p.y)), max = Math.max(...points.map(p => p.y)), range = max-min || Math.max(1,Math.abs(max)*0.1);
-    const xy = points.map(p => [70+p.x/Math.max(1,chartRows.length-1)*800,170-(p.y-min)/range*140]);
-    el("chart").innerHTML = `<svg viewBox="0 0 900 210" role="img" aria-label="${esc(el("signal").value)}"><path d="M70 20V170H880" fill="none" stroke="#cbd5e1"/><text x="4" y="30">${esc(fmt(max))}</text><text x="4" y="170">${esc(fmt(min))}</text><text x="70" y="200">Older samples</text><text x="780" y="200">Latest</text><polyline points="${xy.map(p => p.join(",")).join(" ")}" fill="none" stroke="#655cf6" stroke-width="2"/>${xy.map((p,i) => `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#655cf6"><title>${esc(fmt(points[i].y,5))}</title></circle>`).join("")}</svg>`;
-    el("chart").setAttribute("aria-label",`${el("signal").value}: ${points.length} measurements, minimum ${fmt(min)}, maximum ${fmt(max)}.`);
+    const xy = points.map(p => [100+p.x/Math.max(1,rows.length-1)*770, max === min ? 100 : 170-(p.y-min)/range*140]);
+    return `<svg viewBox="0 0 900 210" role="img" aria-label="${esc(label)}: ${points.length} measurements, minimum ${esc(fmt(min))}, maximum ${esc(fmt(max))}"><path d="M100 20V170H880" fill="none" stroke="#94a3b8"/><text x="4" y="35">${esc(fmt(max,4))}</text><text x="4" y="170">${esc(fmt(min,4))}</text><text x="100" y="200">Older samples</text><text x="780" y="200">Latest</text><polyline points="${xy.map(p => p.join(",")).join(" ")}" fill="none" stroke="#4338ca" stroke-width="2"/>${xy.map((p,i) => `<circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#4338ca"><title>${esc(fmt(points[i].y,5))}</title></circle>`).join("")}</svg>`;
+  }
+  function drawChart() {
+    const label = el("signal").value;
+    el("chart").innerHTML = chartMarkup(chartRows, label, signals.get(label)) || "No numeric measurements yet.";
+    el("chart").setAttribute("aria-label", label || "No numeric measurements");
   }
   function flattenTable(title,value) {
     const rows = [];
@@ -139,16 +150,33 @@
     }
     if (selected !== id) return;
     reportIsFinal = final; lastMetrics = Date.now(); el("export-json").disabled = !final;
-    el("report-state").textContent = `${final ? "Saved" : "Live snapshot"} · ${time(data.generated_at)}`;
+    el("report-state").textContent = id === window.tinymlSample.id ? "Synthetic example" : `${final ? "Saved" : "Live snapshot"} · ${time(data.generated_at)}`;
     let html = flattenTable("Classification (ratios 0–1)",data.classification);
     html += '<h4>Per-class metrics</h4><div class="table-scroll"><table class="sessions-table"><thead><tr><th>Class</th><th>Support</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead><tbody>' + data.class_metrics.map(c => `<tr><th>${esc(c.class)}</th><td>${fmt(c.support,0)}</td><td>${pct(c.precision)}</td><td>${pct(c.recall)}</td><td>${pct(c.f1)}</td></tr>`).join("") + '</tbody></table></div>';
     const matrix = data.confusion_matrix;
     if (matrix?.matrix && matrix.labels.length <= 20) {
-      html += '<h4>Confusion matrix</h4><p class="field-help">Rows: actual · Columns: predicted</p><div class="table-scroll"><table class="sessions-table"><thead><tr><th>Actual / Predicted</th>' + matrix.labels.map(l => `<th>${esc(l)}</th>`).join("") + '</tr></thead><tbody>' + matrix.matrix.map((row,i) => `<tr><th>${esc(matrix.labels[i])}</th>${row.map(n => `<td>${n}</td>`).join("")}</tr>`).join("") + '</tbody></table></div>';
+      html += confusionMatrix(matrix);
     } else html += jsonDetails("Confusion matrix",matrix);
     html += flattenTable("Embedded performance",data.embedded) + '<h4>Findings</h4>' + (data.analysis.length ? `<ul>${data.analysis.map(text => `<li>${esc(text)}</li>`).join("")}</ul>` : '<p>No measured findings yet.</p>');
     html += jsonDetails("Model & device",{model:data.model,device:data.device,run:data.run}) + jsonDetails("Other / custom data",data.other);
     el("report").innerHTML = html;
+  }
+  function confusionMatrix({labels, matrix}) {
+    const rows = matrix.map((row, actual) => {
+      const total = row.reduce((sum, count) => sum + count, 0);
+      const cells = row.map((count, predicted) => {
+        const ratio = total ? count / total : 0;
+        const tone = !count ? "zero" : actual === predicted ? "match" : "miss";
+        const intensity = count ? Math.ceil(ratio * 3) : 0;
+        return `<td class="tml-cell ${tone} level-${intensity}"><strong>${esc(count)}</strong><span>${total ? pct(ratio) : "—"}</span></td>`;
+      }).join("");
+      return `<tr><th scope="row">${esc(labels[actual])}</th>${cells}<td class="tml-total">${esc(total)}</td></tr>`;
+    }).join("");
+    return `<h4>Confusion matrix</h4><div class="table-scroll"><table class="tml-matrix">
+      <caption>Rows are actual classes. Columns are predictions. Percentages are within each row.
+      <span class="tml-matrix-key"><span class="match">Correct</span><span class="miss">Misclassified</span></span></caption>
+      <thead><tr><th scope="col">Actual / predicted</th>${labels.map(label => `<th scope="col">${esc(label)}</th>`).join("")}<th scope="col">Total</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
   }
   async function detail() {
     const id = selected; if (!id) return;
@@ -251,16 +279,96 @@
     }
   }));
   el("result-filter").addEventListener("submit",guarded(async () => {resultPage=1;if(selected) await results(selected);}));
+  async function openRun(id) {
+    selected=id;resultPage=1;lastMetrics=0;reportIsFinal=false;
+    el("detail").classList.remove("hidden");el("report").textContent="Loading…";
+    await detail();
+  }
+  el("sample-report").addEventListener("click",guarded(async () => {
+    el("result-filter").reset();
+    await openRun(window.tinymlSample.id);
+    el("detail").scrollIntoView({block:"start"});
+  }));
   el("runs").addEventListener("click",guarded(async event => {
     const button=event.target.closest("button[data-run]");if(!button) return;
-    selected=button.dataset.run;resultPage=1;lastMetrics=0;reportIsFinal=false;
-    el("detail").classList.remove("hidden");el("report").textContent="Loading…";await detail();
+    await openRun(button.dataset.run);
   }));
   for(const [name,direction] of [["prev",-1],["next",1]]) {
     el(`runs-${name}`).addEventListener("click",guarded(async () => {runPage=Math.max(1,runPage+direction);await overview();}));
     el(`results-${name}`).addEventListener("click",guarded(async () => {resultPage=Math.max(1,resultPage+direction);if(selected) await results(selected);}));
   }
   el("signal").addEventListener("change",drawChart);
+  el("print").addEventListener("click",guarded(async () => {
+    const id = selected, session = generation, button = el("print");
+    if (!id || button.disabled) return;
+    button.disabled = true;
+    try {
+      const [r, latest] = await Promise.all([
+        request(`/runs/${id}`), request(`/runs/${id}/results?page_size=200`)
+      ]);
+      await metrics(id);
+      if (selected !== id || session !== generation) return;
+      const rows = latest.items;
+      const ppm = rows.flatMap(row => {
+        const a = row.other || {};
+        return [[a.gas1_name, a.actual_gas1_ppm, a.pred_gas1_ppm],
+                ["Ethylene", a.actual_eth_ppm, a.pred_eth_ppm]]
+          .filter(([gas, actual, predicted]) => gas && numeric(actual) && numeric(predicted))
+          .map(([gas, actual, predicted]) => [row.sample_id, gas, actual, predicted, predicted-actual]);
+      });
+      const table = (headings, items) => `<table><thead><tr>${headings.map(h => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${items.map(item => `<tr>${item.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      const printable = document.createElement("article");
+      printable.id = "tml-print-document";
+      printable.innerHTML = `<header class="tml-print-header"><p>${esc(el("report-state").textContent)}</p>
+        <h1>TinyML inference report</h1><p class="tml-print-run-name">${esc(r.run_name || r.run_id)}</p></header>
+        <dl class="tml-print-summary">${[
+          ["Samples",fmt(r.samples,0)],["Mean inference",`${fmt(r.mean_inference_ms)} ms`],
+          ["Duration",`${fmt(r.duration_seconds)} s`]
+        ].map(([name,value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+        <h2>Run details</h2>` +
+        table(["Run metadata","Value"], [
+          ["Run ID",r.run_id],["Device",r.device_id],["Mode",r.mode],["Status",r.status],
+          ["Model",[r.model?.name,r.model?.version].filter(Boolean).join(" ") || "—"],
+          ["Started",time(r.started_at_server)]
+        ]);
+      if (ppm.length) {
+        const gases = [...new Set(ppm.map(([,gas]) => gas))];
+        printable.insertAdjacentHTML("beforeend", "<h2>Concentration error · latest results</h2>" +
+          table(["Gas","Samples","MAE (ppm)","RMSE (ppm)","Bias (ppm)"], gases.map(gas => {
+            const errors = ppm.filter(row => row[1] === gas).map(row => row[4]);
+            const mean = fn => errors.reduce((total,e) => total+fn(e),0)/errors.length;
+            return [gas,errors.length,fmt(mean(Math.abs)),fmt(Math.sqrt(mean(e => e*e))),fmt(mean(e => e))];
+          })));
+      }
+      const report = el("report").cloneNode(true);
+      report.removeAttribute("id");
+      report.classList.add("tml-print-metrics");
+      if (ppm.length) {
+        report.insertAdjacentHTML("afterbegin", '<p class="tml-print-note">Class scores and the confusion matrix use labels reported by the firmware. For concentration accuracy, use the ppm error table above.</p>');
+      }
+      report.querySelectorAll("details").forEach(node => { node.open = true; });
+      printable.insertAdjacentHTML("beforeend", "<h2>Model and device metrics</h2>");
+      printable.append(report);
+      const plots = new Map(printSignals);
+      const selectedSignal = el("signal").value;
+      if (selectedSignal && selectedSignal !== "Confidence" && !plots.has(selectedSignal) && signals.has(selectedSignal)) {
+        plots.set(selectedSignal, signals.get(selectedSignal));
+      }
+      printable.insertAdjacentHTML("beforeend", `<h2>Signal plots</h2><p>Latest ${rows.length} received results.</p>`);
+      const plotRows = rows.slice().reverse();
+      for (const [label, read] of plots) {
+        const chart = chartMarkup(plotRows, label, read);
+        printable.insertAdjacentHTML("beforeend", `<figure class="tml-print-plot"><figcaption>${esc(label)}</figcaption>${chart || "<p>No measurements recorded.</p>"}</figure>`);
+      }
+      printable.insertAdjacentHTML("beforeend", `<h2>Sample results</h2><p>Latest ${rows.length} received results. Use Results CSV for the full run.</p>` +
+        (ppm.length
+          ? table(["Sample","Gas","Actual (ppm)","Predicted (ppm)","Error (ppm)"],ppm.map(([id,gas,...values]) => [id,gas,...values.map(v=>fmt(v))]))
+          : table(["Sample","Actual","Predicted","Confidence","Inference (ms)"],rows.map(row =>
+              [row.sample_id,row.actual_class,row.predicted_class,pct(row.confidence),fmt(numeric(row.inference_us) ? row.inference_us/1000 : null)]))));
+      document.body.append(printable);
+      try { window.print(); } finally { printable.remove(); }
+    } finally { button.disabled = false; }
+  }));
   el("metrics-refresh").addEventListener("click",guarded(async () => {if(selected) await metrics(selected);}));
   for(const [type,path] of [["json","report/json"],["csv","results.csv"]]) el(`export-${type}`).addEventListener("click",guarded(async () => {
     if(!selected) return;
